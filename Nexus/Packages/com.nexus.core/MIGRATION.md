@@ -136,6 +136,9 @@ does not claim durable confirmation. The shipped `InMemoryPlayerPrefsService`
 supports confirmation of its simulated durable snapshot (#351), not a disk write.
 Use `Reopen()` for abrupt-stop tests instead of reusing the live instance, and
 `FailNextSaves(count)` / `MarkUnreadable(key)` / `Restore(key)` for fault/recovery.
+Issue #466 adds `TrySaveKeys(keys)` and #469 `CanConfirmKeys` (default false). A custom store
+or decorator that implements a real `TrySaveKeys` returns true from `CanConfirmKeys`, so
+`EarnOnce` confirms only its wallet key; otherwise `EarnOnce` keeps `SaveOrThrow()`.
 
 Existing reward callbacks still acknowledge on normal return. A callback that
 only called void `Save()` can therefore still consume a receipt after a failed

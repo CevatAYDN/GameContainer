@@ -298,6 +298,9 @@ For rewards paid into Nexus economy, `EarnOnce(id, amount, receiptId, reason)` a
 `EarnBigOnce` (#350) keep the balance and all applied receipt ids in one versioned
 `NT_EcoWallet_<id>` payload. They bypass save throttling and confirm the actual economy
 store before returning, even on a duplicate (`false`); failed/unconfirmed writes throw.
+A store whose `CanConfirmKeys` is true (`EncryptedStorageService`, `InMemoryPlayerPrefsService`)
+confirms only the wallet key, so another key that cannot be written does not fail them; any
+other store confirms with the global `SaveOrThrow()` (issue #469).
 Normal earnings, spending, setting a balance and promotion preserve this ledger.
 Legacy numeric keys are used only until a wallet payload exists; an unreadable wallet
 never falls back to those stale keys. This opt-in migration is one-way: do not downgrade

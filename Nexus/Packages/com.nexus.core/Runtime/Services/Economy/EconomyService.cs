@@ -401,7 +401,10 @@ namespace Nexus.Core.Services
             {
                 // Retry even for a duplicate: the previous call may have changed RAM but
                 // failed its commit. Never infer persistence from the in-memory receipt set.
-                store.SaveOrThrow();
+                // The wallet key holds the balance and the receipts: confirm it alone where the store can (#469).
+                if (!store.CanConfirmKeys) store.SaveOrThrow();
+                else if (!store.TrySaveKeys(new[] { EconomyWalletCodec.Key(currencyId) }))
+                    throw new IOException("[Economy] The receipt wallet of '" + currencyId + "' could not be saved.");
             }
             catch
             {

@@ -76,6 +76,8 @@ namespace Nexus.Core
         }
 
         /// <summary>A failed attempt (<see cref="FailNextSaves"/>) fails every key; counted as a <see cref="Save"/>.</summary>
+        public bool CanConfirmKeys => true;
+
         public bool TrySaveKeys(IReadOnlyCollection<string> keys)
         {
             Saves++;

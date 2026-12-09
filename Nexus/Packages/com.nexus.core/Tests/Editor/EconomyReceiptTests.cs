@@ -578,6 +578,51 @@ namespace Nexus.Editor.Tests
             finally { Directory.Delete(blocked); }
         }
 
+        // #469: EarnOnce confirmed with the global TrySave, so one unrelated key that could not be written made every receipt
+        // throw and left the reward unacknowledged, although the wallet and its receipt were written.
+#if UNITY_EDITOR
+        [Test]
+#endif
+        public void EarnOnce_ConfirmsTheWallet_WhenAnUnrelatedKeyFailsToWrite() => UnrelatedKeyFails(big: false);
+
+#if UNITY_EDITOR
+        [Test]
+#endif
+        public void EarnBigOnce_ConfirmsTheWallet_WhenAnUnrelatedKeyFailsToWrite() => UnrelatedKeyFails(big: true);
+
+        private static void UnrelatedKeyFails(bool big)
+        {
+            using var files = new Files();
+            var store = files.Open();
+            var economy = files.Economy(store);
+            store.SetString("game_blob", "unsaved");
+            string blocked = Files.PathFor(store, "game_blob") + ".tmp";
+            Directory.CreateDirectory(blocked);
+            try
+            {
+                bool applied = big ? economy.EarnBigOnce("coin", new BigDouble(40), "reward") : economy.EarnOnce("coin", 40, "reward");
+                Require(applied, "the receipt applies");
+                var reopened = files.Economy(files.Open());
+                Require(reopened.GetBalance("coin") == 40, "the wallet and its receipt reached the disk");
+            }
+            finally { Directory.Delete(blocked); }
+        }
+
+        // #469: the receipt still fails closed when its own wallet key is not written
+#if UNITY_EDITOR
+        [Test]
+#endif
+        public void EarnOnce_Throws_WhenTheWalletKeyFailsToWrite()
+        {
+            using var files = new Files();
+            var store = files.Open();
+            var economy = files.Economy(store);
+            string blocked = Files.PathFor(store, WalletKey) + ".tmp";
+            Directory.CreateDirectory(blocked);
+            try { ExpectIO(() => economy.EarnOnce("coin", 40, "reward")); }
+            finally { Directory.Delete(blocked); }
+        }
+
         private sealed class CapturingThrottler : ISaveThrottler
         {
             public Action Requested;
