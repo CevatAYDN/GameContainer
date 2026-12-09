@@ -10,7 +10,8 @@ namespace Nexus.Editor
     /// so a build is the one moment it must be current. With the Roslyn source generator on (Mode B), the compiler writes the
     /// binder and only link.xml is generated; an editor binder file left beside it fails the build with a message (#242).
     /// With NEXUS_DISABLE_AUTOGEN=1 nothing is generated, and the build stops while an existing binder or link.xml is out of
-    /// date (a project without a binder uses reflection injection and is not stopped); NEXUS_SKIP_BINDER_GUARD=1 builds anyway.
+    /// date (a project without a binder and without the source generator uses reflection injection and is not stopped; with the
+    /// source generator on, link.xml is checked); NEXUS_SKIP_BINDER_GUARD=1 builds anyway.
     /// </summary>
     public sealed class NexusBinderBuildGuard : IPreprocessBuildWithReport
     {
@@ -24,7 +25,10 @@ namespace Nexus.Editor
                 catch (Exception ex) { throw new BuildFailedException($"[Nexus] AOT Binder generation failed during the pre-build step: {ex.Message}"); }
                 return;
             }
-            if (IsSet("NEXUS_SKIP_BINDER_GUARD") || !NexusCodeGenerator.BinderExists()) return;
+            if (IsSet("NEXUS_SKIP_BINDER_GUARD")) return;
+            // With the source generator on no binder file exists, but link.xml is still generated here and must be current.
+            if (!NexusCodeGenerator.BinderExists()
+                && NexusCodeGenerator.SourceGeneratorSwitch(NexusEditorSettings.GetOrCreateSettings().BinderOutputPath) == null) return;
             if (!NexusCodeGenerator.IsBinderCurrent())
                 throw new BuildFailedException("[Nexus] The generated binder or link.xml is out of date, and NEXUS_DISABLE_AUTOGEN=1 keeps the build from " +
                     "regenerating it. Run Nexus > Generate AOT Binder (headless: -executeMethod Nexus.Editor.NexusCodeGenerator.GenerateBinder) and build again.");

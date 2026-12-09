@@ -155,6 +155,33 @@ namespace Nexus.Editor.Tests
         }
 
         [Test]
+        public void WithAutogenDisabled_AndTheSourceGeneratorOn_ThePreBuildGuard_StopsOnAStaleLinkXml()
+        {
+            // With the source generator on no binder file exists on disk, but link.xml is still generated here and
+            // keeps the reflection-path types alive under IL2CPP: a stale one must stop the build too.
+            string rsp = Path.Combine(UnityEngine.Application.dataPath, "csc.rsp");
+            Assume.That(File.Exists(rsp), Is.False, "the project has its own Assets/csc.rsp");
+            try
+            {
+                File.WriteAllText(rsp, "-analyzer:Packages/com.nexus.core/SourceGenerators~/Nexus.SourceGenerator.dll\n");
+                Assume.That(NexusCodeGenerator.SourceGeneratorSwitch(NexusEditorSettings.GetOrCreateSettings().BinderOutputPath), Is.Not.Null,
+                    "an asmdef above the binder folder governs which csc.rsp counts");
+                NexusCodeGenerator.GenerateBinder();
+                Assume.That(File.Exists(_binderPath), Is.False);
+                File.AppendAllText(_linkXmlPath, "<!-- stale -->\n");
+                Assume.That(NexusCodeGenerator.IsBinderCurrent(), Is.False);
+                Environment.SetEnvironmentVariable("NEXUS_DISABLE_AUTOGEN", "1");
+
+                var ex = Assert.Throws<BuildFailedException>(() => new NexusBinderBuildGuard().OnPreprocessBuild(null));
+                StringAssert.Contains("out of date", ex.Message);
+            }
+            finally
+            {
+                File.Delete(rsp);
+            }
+        }
+
+        [Test]
         public void WithAutogenDisabled_AProjectWithoutABinder_BuildsOnReflection()
         {
             Environment.SetEnvironmentVariable("NEXUS_DISABLE_AUTOGEN", "1");
