@@ -318,6 +318,15 @@ namespace Nexus.Core
             return result;
         }
 
+        /// <summary>Called by <see cref="NexusRuntime.Reset"/>: collection is on again and not explicitly set, so the next run applies
+        /// its default, as the monitors do on domain reload. Entries, ids and subscribers stay: the Error Dashboard keeps its
+        /// subscription and compares entry ids (#252); its Clear empties the list.</summary>
+        internal static void ResetForNewRun()
+        {
+            s_enabled = true;
+            s_enabledExplicitlySet = false;
+        }
+
         public static void Clear()
         {
             lock (s_addLock)

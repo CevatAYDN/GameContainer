@@ -126,6 +126,8 @@ namespace NexusBench
             Test_HarnessChildCreation_RejectedShutdownDoesNotLeak(true);
             Test_PostContext_SkipsChildWhoseAsyncTeardownIsStillRunning();
             Test_PostContext_DisposingFirstCallbackStopsRemainingCallbacks();
+            Test_Reset_ReturnsErrorCollectionToFreshRun();
+            Test_ContextRegistryEvents_ThrowingSubscriberDoesNotStarveLaterOnes();
 
             Console.WriteLine();
             Console.WriteLine(_failures == 0
@@ -963,6 +965,58 @@ namespace NexusBench
                     + $" secondPostsAfterEnd={second.Posts} healthyPosts={unrelated.Posts}");
             }
             finally { UnityEngine.Object.Destroy(data); }
+        }
+
+        private static void Test_Reset_ReturnsErrorCollectionToFreshRun()
+        {
+            // The Error Dashboard's Capture toggle sets Enabled = false; with domain reload off the next Play inherited it and
+            // collected nothing (PerformanceMonitor and NetworkMonitor return to their defaults). Entries, ids and subscribers stay:
+            // the dashboard keeps its subscription and compares ids (#252).
+            bool enabled;
+            int before, after;
+            try
+            {
+                ErrorCollection.Enabled = false;
+                NexusRuntime.Reset();
+                using (new Context()) { }
+                enabled = ErrorCollection.Enabled;
+                before = ErrorCollection.TotalErrorCount;
+                ErrorCollection.Collect(ErrorCollection.ErrorSeverity.Error, ErrorCollection.ErrorCategory.General, "lf1-new", logToConsole: false);
+                after = ErrorCollection.TotalErrorCount;
+            }
+            finally
+            {
+                try { NexusRuntime.Reset(); } catch { }
+            }
+            Report("LF1. Reset_TurnsErrorCollectionBackOn", enabled && after == before + 1,
+                $"enabled={enabled} collected={after - before}");
+        }
+
+        private static void Test_ContextRegistryEvents_ThrowingSubscriberDoesNotStarveLaterOnes()
+        {
+            // A NexusBehaviour subscribed after a throwing listener kept its dead context when one Invoke stopped at the throw.
+            int registeredLater = 0, unregisteredLater = 0;
+            Action<IContext> throwing = _ => throw new InvalidOperationException("lf2-boom");
+            Action<IContext> onRegistered = _ => registeredLater++;
+            Action<IContext> onUnregistered = _ => unregisteredLater++;
+            try
+            {
+                NexusRuntime.OnContextRegistered += throwing;
+                NexusRuntime.OnContextRegistered += onRegistered;
+                NexusRuntime.OnContextUnregistered += throwing;
+                NexusRuntime.OnContextUnregistered += onUnregistered;
+                using (new Context()) { }
+            }
+            finally
+            {
+                NexusRuntime.OnContextRegistered -= throwing;
+                NexusRuntime.OnContextRegistered -= onRegistered;
+                NexusRuntime.OnContextUnregistered -= throwing;
+                NexusRuntime.OnContextUnregistered -= onUnregistered;
+                try { NexusRuntime.Reset(); } catch { }
+            }
+            Report("LF2. ContextRegistryEvents_ThrowingSubscriberDoesNotStarveLaterOnes", registeredLater == 1 && unregisteredLater == 1,
+                $"registeredLater={registeredLater} unregisteredLater={unregisteredLater}");
         }
     }
 }

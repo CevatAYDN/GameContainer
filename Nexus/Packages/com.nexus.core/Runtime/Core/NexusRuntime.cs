@@ -465,14 +465,7 @@ namespace Nexus.Core
                 // Replay the unregistered notification outside the lock with the captured
                 // delegate — handlers attached after Reset started are intentionally not
                 // notified (they subscribed to the NEW registry generation).
-                if (onUnregistered != null)
-                {
-                    try { onUnregistered(snapshot[i]); }
-                    catch (System.Exception ex)
-                    {
-                        NexusLog.Error(nameof(NexusRuntime), nameof(Reset), string.Empty, ex);
-                    }
-                }
+                NotifyContextEvent(onUnregistered, snapshot[i], nameof(Reset));
             }
 
             // Shared convention/metadata caches join the reset discipline — with Disable
@@ -497,6 +490,7 @@ namespace Nexus.Core
             Metrics.ResetTraceBuffer();
             NexusLog.Reset();
             NexusStaticState.ClearAll();
+            ErrorCollection.ResetForNewRun(); // a run's Capture toggle does not reach the next one (#490)
             s_monitoringInitialized = 0; // the next context applies the monitors' defaults again (#197)
 
             // Clear static tamper events on domain reset so handlers do not
@@ -747,14 +741,18 @@ namespace Nexus.Core
                     InitializeMonitoring();
                 }
 
-                try
-                {
-                    OnContextRegistered?.Invoke(context);
-                }
-                catch (System.Exception ex)
-                {
-                    NexusLog.Error(nameof(NexusRuntime), nameof(RegisterContext), string.Empty, ex);
-                }
+                NotifyContextEvent(OnContextRegistered, context, nameof(RegisterContext));
+            }
+        }
+
+        // One throwing subscriber must not starve the later ones (a NexusBehaviour would keep its dead context); logged in every build.
+        private static void NotifyContextEvent(Action<IContext> handlers, IContext context, string operation)
+        {
+            if (handlers == null) return;
+            foreach (Action<IContext> handler in handlers.GetInvocationList())
+            {
+                try { handler(context); }
+                catch (Exception ex) { NexusLog.Error(nameof(NexusRuntime), operation, string.Empty, ex); }
             }
         }
 
@@ -787,17 +785,7 @@ namespace Nexus.Core
                     InvalidateLoggerCache();
                 }
             }
-            if (removed)
-            {
-                try
-                {
-                    OnContextUnregistered?.Invoke(context);
-                }
-                catch (System.Exception ex)
-                {
-                    NexusLog.Error(nameof(NexusRuntime), nameof(UnregisterContext), string.Empty, ex);
-                }
-            }
+            if (removed) NotifyContextEvent(OnContextUnregistered, context, nameof(UnregisterContext));
         }
     }
 }
