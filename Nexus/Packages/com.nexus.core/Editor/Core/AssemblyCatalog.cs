@@ -117,33 +117,37 @@ namespace Nexus.Editor
         /// <param name="binderFolder">Folder of NexusGeneratedBinder.g.cs; it decides which assembly compiles the binder.</param>
         public static IEnumerable<Assembly> BinderAssemblies(string binderFolder)
         {
-            string binderAssembly = null;
-            HashSet<string> visible = null;
+            var visible = BinderReferenceNames(binderFolder);
+            foreach (var assembly in NexusReferencingAssemblies())
+                if (visible == null || visible.Contains(GetSimpleName(assembly)))
+                    yield return assembly;
+        }
+
+        /// <summary>
+        /// Names of the assembly that compiles the binder and of every assembly it references (asmdef references and
+        /// precompiled libraries); null when the compilation pipeline cannot answer. The binder may name only a type from
+        /// one of them, besides the .NET class library and the engine modules.
+        /// </summary>
+        public static HashSet<string> BinderReferenceNames(string binderFolder)
+        {
             try
             {
                 string binderScript = System.IO.Path.Combine(binderFolder, "NexusGeneratedBinder.g.cs").Replace('\\', '/');
-                binderAssembly = System.IO.Path.GetFileNameWithoutExtension(
+                string binderAssembly = System.IO.Path.GetFileNameWithoutExtension(
                     UnityEditor.Compilation.CompilationPipeline.GetAssemblyNameFromScriptPath(binderScript));
                 var compiled = UnityEditor.Compilation.CompilationPipeline
                     .GetAssemblies(UnityEditor.Compilation.AssembliesType.PlayerWithoutTestAssemblies)
                     .FirstOrDefault(a => a.name == binderAssembly);
-                if (compiled != null)
-                {
-                    visible = new HashSet<string>(compiled.assemblyReferences.Select(r => r.name));
-                    foreach (var path in compiled.compiledAssemblyReferences)
-                        visible.Add(System.IO.Path.GetFileNameWithoutExtension(path));
-                }
+                if (compiled == null) return null;
+                var visible = new HashSet<string>(compiled.assemblyReferences.Select(r => r.name)) { binderAssembly };
+                foreach (var path in compiled.compiledAssemblyReferences)
+                    visible.Add(System.IO.Path.GetFileNameWithoutExtension(path));
+                return visible;
             }
             catch (Exception ex)
             {
                 Debug.LogWarning($"[Nexus] Could not resolve the binder's assembly references ({ex.Message}); every Nexus-referencing assembly is scanned.");
-            }
-
-            foreach (var assembly in NexusReferencingAssemblies())
-            {
-                string name = GetSimpleName(assembly);
-                if (visible != null && name != binderAssembly && !visible.Contains(name)) continue;
-                yield return assembly;
+                return null;
             }
         }
 

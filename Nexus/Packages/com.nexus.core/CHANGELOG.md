@@ -134,6 +134,8 @@ everything under Unreleased is in the repository but not yet in a tagged package
 
 ### Fixed
 
+- **The binder names no constructor parameter or [Inject] member type from an assembly it does not reference** (issue #482). A parameter such as a `TMPro.TMP_Text` in a game assembly the binder's asmdef does not reference (or a game type from an assembly it leaves out) was emitted into `NexusGeneratedBinder.g.cs`: CS0246/CS0012, and the self-heal emptied and regenerated the binder. `AssemblyCatalog.BinderReferenceNames` now gives the references of the binder's assembly; a type outside them (the .NET class library and engine modules aside) keeps the reflection path, listed in the binder's header, its constructor preserved in `link.xml`. Test: harness `CG22. Binder_Names_Only_Referenced_Assemblies` (red before).
+
 - A named `Lifetime.Singleton` bound again by the next scene keeps its one instance and logs no rebinding warning, as the unnamed one does (#478).
 - A named singleton `IStartable` / `IAsyncStartable` is started, also when a scene binds it after the root started (#479).
 

@@ -221,6 +221,7 @@ namespace NexusBench
             Test_Binders_Name_No_BinderExcluded_Type();
             Test_Shipped_SourceGenerator_Matches_Source();
             Test_Binder_Leaves_Unknown_Conditions_To_Reflection();
+            Test_Binder_Names_Only_Referenced_Assemblies();
             Test_SourceGenerator_Runs_Only_In_Game_Assemblies();
             // Last of all: with its fixture loaded every editor generation throws.
             Test_Unsettable_Inject_Members_Rejected();
@@ -1963,6 +1964,79 @@ namespace NexusBench.Conditions
             }
             Report(name, problems.Count == 0, problems.Count == 0
                 ? $"both generators list {FallbackReasons.Length} shapes with their reason; an unparsable #if and an [Inject] member under its own #if keep their types on the reflection path, listed, logged and preserved"
+                : string.Join(" || ", problems));
+        }
+
+        // --- CG22: the binder names only assemblies its own assembly references ---
+        // A constructor parameter or [Inject] member type from an assembly the binder's assembly does not reference (a Unity
+        // package such as TMPro, or a game assembly the binder's asmdef leaves out) is CS0246/CS0012 in the binder: the type
+        // keeps the reflection path, listed in the header.
+
+        private static void Test_Binder_Names_Only_Referenced_Assemblies()
+        {
+            const string name = "CG22. Binder_Names_Only_Referenced_Assemblies";
+            var problems = new List<string>();
+            string rootDir = NexusEditorSettings.OutputRoot;
+            string dir = Path.Combine(Program.TempRoot, "nexus-refs");
+            try
+            {
+                try { if (Directory.Exists(dir)) Directory.Delete(dir, true); } catch { }
+                Directory.CreateDirectory(dir);
+                var fixtures = new[]
+                {
+                    ("NexusBench.RefLib", "namespace NexusBench.RefLib { public sealed class LibWidget { } }"),
+                    ("NexusBench.RefOther", "using Nexus.Core; namespace NexusBench.RefOther { public sealed class OtherDep { [Inject] public object Any; } }"),
+                    ("NexusBench.RefGame", @"using Nexus.Core;
+namespace NexusBench.RefGame
+{
+    public interface IRefDep { }
+    public sealed class Panel { public Panel(IRefDep dep) { } }
+    public sealed class Hud { public Hud(NexusBench.RefLib.LibWidget widget) { } }
+    public sealed class Holder { [Inject] public NexusBench.RefOther.OtherDep Other; }
+    public sealed class Keeper { [Inject] public IRefDep Dep; }
+}"),
+                };
+                foreach (var (assembly, source) in fixtures)
+                {
+                    string[] errors = EmitSource(source, assembly, out byte[] pe);
+                    if (errors.Length > 0) { Report(name, false, "fixtures FAILED to compile: " + string.Join(" | ", errors.Take(3))); return; }
+                    string path = Path.Combine(dir, assembly + ".dll");
+                    File.WriteAllBytes(path, pe);
+                    Assembly.LoadFrom(path);
+                }
+                // the binder's assembly references the game assembly and Nexus, not the library or the other game assembly
+                Nexus.Editor.AssemblyCatalog.TestBinderReferences = new HashSet<string>
+                    { "NexusBench.RefGame", typeof(NexusDI).Assembly.GetName().Name };
+
+                if (Directory.Exists(rootDir)) Directory.Delete(rootDir, true);
+                NexusCodeGenerator.GenerateBinder();
+                string binder = File.ReadAllText(Path.Combine(rootDir, "NexusGeneratedBinder.g.cs"));
+                var code = binder.Split('\n').Where(l => !l.TrimStart().StartsWith("//", StringComparison.Ordinal)).ToArray();
+                string header = string.Join("\n", binder.Split('\n').Where(l => l.StartsWith("//   ")));
+
+                if (!code.Any(l => l.Contains("RegisterConstructorFactory<NexusBench.RefGame.Panel>")))
+                    problems.Add("the binder lost the factory of a type whose parameter is in a referenced assembly");
+                if (!code.Any(l => l.Contains("RegisterInjector<NexusBench.RefGame.Keeper>")))
+                    problems.Add("the binder lost the injector of a type whose member is in a referenced assembly");
+                foreach (var left in new[] { "NexusBench.RefLib.LibWidget", "NexusBench.RefOther.OtherDep" })
+                {
+                    var named = code.Where(l => l.Contains(left)).ToArray();
+                    if (named.Length > 0) problems.Add($"the binder names {left}, an assembly it does not reference: {named[0].Trim()}");
+                }
+                foreach (var left in new[] { "NexusBench.RefGame.Hud", "NexusBench.RefGame.Holder" })
+                    if (!header.Contains(left + ":")) problems.Add($"the header does not list {left} as left to reflection: " + header);
+            }
+            catch (Exception ex)
+            {
+                problems.Add($"EXCEPTION: {ex.GetType().Name}: {ex.Message}");
+            }
+            finally
+            {
+                Nexus.Editor.AssemblyCatalog.TestBinderReferences = null;
+                try { if (Directory.Exists(rootDir)) Directory.Delete(rootDir, true); } catch { }
+            }
+            Report(name, problems.Count == 0, problems.Count == 0
+                ? "a constructor parameter and an [Inject] member type from an assembly the binder does not reference keep their types on the reflection path, listed; referenced ones are still emitted"
                 : string.Join(" || ", problems));
         }
 

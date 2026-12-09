@@ -239,10 +239,31 @@ namespace Nexus.Editor
             if (type.IsGenericType)
                 foreach (var arg in type.GetGenericArguments())
                     if (!IsReferencedMemberType(arg)) return false;
+            return IsEngineOrClassLibrary(type) || (IsEmittableType(type) && InBinderReferences(type));
+        }
+
+        private static bool IsEngineOrClassLibrary(Type type)
+        {
             string asm = AssemblyCatalog.GetSimpleName(type.Assembly);
             return asm == "mscorlib" || asm == "netstandard" || asm == "System" || asm == "System.Core" || asm == "System.Private.CoreLib"
-                || asm == "UnityEngine" || (asm != null && asm.StartsWith("UnityEngine.", StringComparison.Ordinal) && asm.EndsWith("Module", StringComparison.Ordinal))
-                || IsEmittableType(type);
+                || asm == "UnityEngine" || (asm != null && asm.StartsWith("UnityEngine.", StringComparison.Ordinal) && asm.EndsWith("Module", StringComparison.Ordinal));
+        }
+
+        /// <summary>
+        /// The names of the assemblies the binder's assembly references, set per generation (null: unknown, which accepts
+        /// every type, as before). A type from another assembly (a Unity package such as TMPro, a game assembly the binder's
+        /// asmdef leaves out) is CS0246/CS0012 in the binder, so it keeps the reflection path.
+        /// </summary>
+        private static HashSet<string> s_binderReferences;
+
+        private static bool InBinderReferences(Type type)
+        {
+            if (s_binderReferences == null) return true;
+            if (type.IsArray) return InBinderReferences(type.GetElementType());
+            if (type.IsGenericType)
+                foreach (var arg in type.GetGenericArguments())
+                    if (!InBinderReferences(arg)) return false;
+            return IsEngineOrClassLibrary(type) || s_binderReferences.Contains(AssemblyCatalog.GetSimpleName(type.Assembly));
         }
 
         /// <summary>
@@ -375,6 +396,7 @@ namespace Nexus.Editor
             // references Nexus (link.xml must preserve all of them). Binder code is emitted only for the assemblies the
             // binder's own assembly can reference; the rest keep the reflection path, which link.xml keeps alive.
             var emittableAssemblies = new HashSet<Assembly>(AssemblyCatalog.BinderAssemblies(settings.BinderOutputPath));
+            s_binderReferences = AssemblyCatalog.BinderReferenceNames(settings.BinderOutputPath);
             foreach (var assembly in AssemblyCatalog.NexusReferencingAssemblies())
             {
                 // The Nexus packages' types take the reflection path and each package's own link.xml preserves them:
@@ -538,6 +560,14 @@ namespace Nexus.Editor
                     // type the binder cannot name is CS0122. Most such classes are never bound, so only an injectable
                     // type, which link.xml keeps whole, is listed.
                     string pTypeName = p.ParameterType.IsValueType ? null : GetCSharpTypeName(p.ParameterType);
+                    if (pTypeName != null && p.ParameterType.IsVisible && !InBinderReferences(p.ParameterType))
+                    {
+                        // nameable, but from an assembly the binder does not reference: the type is likely bound, so list it and keep its constructor
+                        Fallback(type, $"constructor parameter '{p.Name}' is from an assembly the binder's assembly does not reference");
+                        if (!linkXmlTypes.Contains(type)) reflectionConstructed.Add(type);
+                        skipType = true;
+                        break;
+                    }
                     if (pTypeName == null || !p.ParameterType.IsVisible)
                     {
                         if (linkXmlTypes.Contains(type))

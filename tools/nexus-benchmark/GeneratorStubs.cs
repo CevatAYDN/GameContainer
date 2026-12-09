@@ -98,7 +98,12 @@ namespace Nexus.Editor
         /// The editor narrows this to what the binder's own assembly can reference via CompilationPipeline; the harness
         /// has no compilation pipeline, so it takes the documented fallback: every Nexus-referencing assembly.
         /// </summary>
-        public static IEnumerable<Assembly> BinderAssemblies(string binderFolder) => NexusReferencingAssemblies();
+        public static IEnumerable<Assembly> BinderAssemblies(string binderFolder)
+            => NexusReferencingAssemblies().Where(a => TestBinderReferences == null || TestBinderReferences.Contains(GetSimpleName(a)));
+
+        /// <summary>Names of the assemblies the binder's assembly can reference, or null when unknown (the editor reads the compilation pipeline); a harness test sets it.</summary>
+        public static HashSet<string> TestBinderReferences;
+        public static HashSet<string> BinderReferenceNames(string binderFolder) => TestBinderReferences;
 
         /// <summary>Source files and defines a harness test hands to the binder's #if reading (CG12), and the binder's assembly.</summary>
         public static Dictionary<string, (string[] Files, string[] Defines)> TestSources;
