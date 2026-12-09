@@ -1,4 +1,5 @@
 #if NEXUS_PLAY_REVIEW
+using System;
 using System.Threading;
 using System.Threading.Tasks;
 using Google.Play.Review;
@@ -16,14 +17,19 @@ namespace Nexus.GooglePlay.Review
     [Preserve]
     public sealed class PlayReviewService : NexusService<IReviewService>, IReviewService
     {
-        private ReviewManager _manager;
+        private static ReviewManager s_manager;
+
+        internal static Func<ReviewManager> CreateManager = () => new ReviewManager();
+
+        internal static ReviewManager Manager => s_manager ??= CreateManager();
+
+        internal static void ResetSharedManagerForTests() => s_manager = null;
 
         public async ValueTask<ReviewOutcome> RequestReviewAsync(CancellationToken ct)
         {
-            _manager ??= new ReviewManager();
-            var prepared = await PlayOperations.Wait(_manager.RequestReviewFlow(), ct);
+            var prepared = await PlayOperations.Wait(Manager.RequestReviewFlow(), ct);
             if (!prepared.IsSuccessful) return Report("prepare", prepared.Error);
-            var launched = await PlayOperations.Wait(_manager.LaunchReviewFlow(prepared.GetResult()), ct);
+            var launched = await PlayOperations.Wait(Manager.LaunchReviewFlow(prepared.GetResult()), ct);
             return launched.IsSuccessful ? ReviewOutcome.Completed : Report("launch", launched.Error);
         }
 

@@ -18,6 +18,33 @@ namespace Nexus.GooglePlay.Tests
             Assert.AreEqual(ReviewOutcome.Completed, pending.Result);
         }
 
+        // #391 did this for the update service: every ReviewManager adds a never-removed scene handler and holds a Java object.
+        [Test]
+        public void EveryServiceInstanceSharesOneSdkManager()
+        {
+            var previous = PlayReviewService.CreateManager;
+            int made = 0;
+            PlayReviewService.ResetSharedManagerForTests();
+            PlayReviewService.CreateManager = () =>
+            {
+                made++;
+                // The real constructor reaches Java and adds a scene handler; identity is all this test needs.
+                return (ReviewManager)System.Runtime.Serialization.FormatterServices.GetUninitializedObject(typeof(ReviewManager));
+            };
+            try
+            {
+                var first = PlayReviewService.Manager;
+                for (int i = 0; i < 5; i++)
+                    Assert.That(PlayReviewService.Manager, Is.SameAs(first));
+                Assert.That(made, Is.EqualTo(1), "Repeated service ownership must not make another SDK manager and handler.");
+            }
+            finally
+            {
+                PlayReviewService.CreateManager = previous;
+                PlayReviewService.ResetSharedManagerForTests();
+            }
+        }
+
         [Test]
         public void GooglesErrors_MapToUnavailableWithoutAStore_AndFailedOtherwise()
         {
