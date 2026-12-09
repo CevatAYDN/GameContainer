@@ -21,7 +21,6 @@ namespace Nexus.Notifications.Unity
         private bool _channel;
         // Pending notifications outlive the process and share identifiers, so a counter from 1 would replace an earlier launch's.
         private int _nextId = (int)(DateTimeOffset.UtcNow.ToUnixTimeSeconds() & 0x3FFFFFFF);
-        private string _lastOpenedIdentifier;
 
         public NotificationPermission Permission =>
             IosNotificationRules.ToPermission((IosAuthorization)(int)iOSNotificationCenter.GetNotificationSettings().AuthorizationStatus);
@@ -88,8 +87,7 @@ namespace Nexus.Notifications.Unity
 #pragma warning disable CS0618
             var notification = iOSNotificationCenter.GetLastRespondedNotification();
 #pragma warning restore CS0618
-            if (notification == null || notification.Identifier == _lastOpenedIdentifier) return null;
-            _lastOpenedIdentifier = notification.Identifier;
+            if (notification == null || !OpenedTap.TryTake("ios-" + notification.Identifier)) return null;
             return notification.Data;
         }
     }

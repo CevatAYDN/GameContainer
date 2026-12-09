@@ -20,7 +20,6 @@ namespace Nexus.Notifications.Unity
     {
         private string _channelId;
         private string _smallIcon;
-        private int _lastOpenedId = -1;
 
         public NotificationPermission Permission => ToPermission(AndroidNotificationCenter.UserPermissionToPost);
 
@@ -65,8 +64,7 @@ namespace Nexus.Notifications.Unity
         {
             // The activity keeps the intent it was opened with; its id tells a new tap from one already taken.
             var intent = AndroidNotificationCenter.GetLastNotificationIntent();
-            if (intent == null || intent.Id == _lastOpenedId) return null;
-            _lastOpenedId = intent.Id;
+            if (intent == null || !OpenedTap.TryTake("android-" + intent.Id)) return null;
             return intent.Notification.IntentData;
         }
 
