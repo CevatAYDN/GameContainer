@@ -10,6 +10,8 @@ packages (`com.nexus.ads.levelplay`, the `Nexus.Ads.AdMob` and `Nexus.Ads.AdMob.
 ## [Unreleased]
 
 ### Fixed
+- **A throwing consent callback or subscriber no longer hides the player's answer** (issue #510). `GameConsentFlow` and `UmpConsentFlow` ran the close or completion callback before `Changed`, `ConsentAnswerStore.Write` raised `Changed` before applying the answer, and `GameConsent` raised `AnswerChanged` before it built the flow; one throw skipped the rest, so the US privacy signal could miss an answer. Each subscriber and callback now runs alone and the throw is logged. Harness `FullReviewAdsGameConsentTests` (red `completed boom`, `store boom`); EditMode `GameConsentFlowTests`.
+
 - **No interstitial is loaded while the ad-free entitlement covers the player** (issue #494). `AdController` kept loading them and only refused the show. Rewarded keeps loading, and loading starts when the entitlement ends (the owner's decision of 2026-12-09). Test: harness `AC76` (red before: interstitial loaded while ad-free).
 
 - **A throwing `Violation`, `AdOpened` or `Revenue` subscriber no longer stops the show's result** (issue #495). Each subscriber is called on its own and a failure is recorded as `HandlerFailed`, as `ReadyChanged` and `AdClosed` already were (#176). Test: harness `AC77` (red before: results=0, HandlerFailed=0).

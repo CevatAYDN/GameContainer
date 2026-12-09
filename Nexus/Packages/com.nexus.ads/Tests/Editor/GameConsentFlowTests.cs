@@ -25,6 +25,29 @@ namespace Nexus.Ads.Tests
         }
 
         [Test]
+        public void AThrowingAnswerChangedSubscriber_DoesNotStopTheFlowOrTheOtherReaders_AndIsLogged()
+        {
+            // issue #510
+            int reached = 0;
+            Action boom = () => throw new InvalidOperationException("reader boom");
+            Action other = () => reached++;
+            GameConsent.AnswerChanged += boom;
+            GameConsent.AnswerChanged += other;
+            try
+            {
+                LogAssert.Expect(LogType.Error, new System.Text.RegularExpressions.Regex("an AnswerChanged subscriber threw InvalidOperationException: reader boom"));
+                var flow = GameConsent.CreateFlow(new ConsentAnswerStore(new MemoryStore(), 1), new NoScreen(), () => new ConsentTexts(), _ => { }, noPersonalisation: false);
+                Assert.IsNotNull(flow, "the flow is built although a subscriber threw");
+                Assert.AreEqual(1, reached, "the next subscriber still runs");
+            }
+            finally
+            {
+                GameConsent.AnswerChanged -= boom;
+                GameConsent.AnswerChanged -= other;
+            }
+        }
+
+        [Test]
         public void AChildDirectedOrUnderAgeBuild_LogsInEveryBuildThatItRefusesWithoutAScreen()
         {
             var answers = new ConsentAnswerStore(new MemoryStore(), 1);

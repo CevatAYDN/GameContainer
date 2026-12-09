@@ -137,7 +137,7 @@ namespace Nexus.Ads.AdMob
                 {
                     if (formError != null) Debug.LogWarning("[Nexus Ads] consent (Google UMP) form: " + formError.Message);
                     Answer();
-                    Changed?.Invoke();
+                    Notify(Changed, "a Changed subscriber");
                 }));
             }));
         }
@@ -166,8 +166,8 @@ namespace Nexus.Ads.AdMob
             ConsentForm.ShowPrivacyOptionsForm(error => OnMain(() =>
             {
                 if (error != null) Debug.LogWarning("[Nexus Ads] consent (Google UMP) privacy options: " + error.Message);
-                onClosed?.Invoke();
-                Changed?.Invoke();
+                Notify(onClosed, "the privacy options callback");
+                Notify(Changed, "a Changed subscriber");
             }));
         }
 
@@ -177,7 +177,18 @@ namespace Nexus.Ads.AdMob
             _answered = true;
             var callback = _onAnswered;
             _onAnswered = null;
-            callback?.Invoke();
+            Notify(callback, "a consent completion callback");
+        }
+
+        // Each subscriber runs alone: a throwing one is logged and neither hides the answer from the others nor skips Changed (#510).
+        private static void Notify(Action handlers, string what)
+        {
+            if (handlers == null) return;
+            foreach (Action handler in handlers.GetInvocationList())
+            {
+                try { handler(); }
+                catch (Exception ex) { Debug.LogError("[Nexus Ads] consent (Google UMP): " + what + " threw " + ex.GetType().Name + ": " + ex.Message); }
+            }
         }
 
         private void OnMain(Action action)

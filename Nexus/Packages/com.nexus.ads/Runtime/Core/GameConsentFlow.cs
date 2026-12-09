@@ -41,9 +41,11 @@ namespace Nexus.Ads
         public const string Key = "nexus.ads.consent.game";
 
         private readonly IPacingStore _store;
+        private readonly Action<string> _logError;
 
-        public ConsentAnswerStore(IPacingStore store, int version)
+        public ConsentAnswerStore(IPacingStore store, int version, Action<string> logError = null)
         {
+            _logError = logError;
             if (version < 1) throw new ArgumentOutOfRangeException(nameof(version), "the question's version starts at 1");
             _store = store ?? throw new ArgumentNullException(nameof(store));
             Version = version;
@@ -72,7 +74,14 @@ namespace Nexus.Ads
         public void Write(bool accepted)
         {
             _store.Set(Key, Version.ToString(CultureInfo.InvariantCulture) + (accepted ? ":1" : ":0"));
-            Changed?.Invoke();
+            var handlers = Changed;
+            if (handlers == null) return;
+            // each subscriber runs alone: a throwing one is logged and does not skip the flow's apply after this write (#510)
+            foreach (Action handler in handlers.GetInvocationList())
+            {
+                try { handler(); }
+                catch (Exception ex) { _logError?.Invoke("[Nexus Ads] consent: a ConsentAnswerStore.Changed subscriber threw " + ex.GetType().Name + ": " + ex.Message); }
+            }
         }
     }
 
@@ -95,6 +104,7 @@ namespace Nexus.Ads
         private readonly bool _noPersonalisation;
         private bool _requested, _answered, _showing, _disposed;
         private Action _onAnswered, _onClosed;
+        private readonly Action<string> _logError;
 
         /// <param name="answers">Where the answer lives.</param>
         /// <param name="screen">Draws the screen.</param>
@@ -102,8 +112,9 @@ namespace Nexus.Ads
         /// <param name="noPersonalisation">A child-directed or under-age build: no screen, no answer stored, and <c>apply(false)</c>
         /// at every start, because personalised ads are not allowed whatever a player could tap.</param>
         /// <param name="apply">Forwards the answer to the mediation (true: accepted); for LevelPlay <c>LevelPlayProvider.ApplyConsent</c>.</param>
-        public GameConsentFlow(ConsentAnswerStore answers, IConsentScreen screen, Func<ConsentTexts> texts, Action<bool> apply, bool noPersonalisation = false)
+        public GameConsentFlow(ConsentAnswerStore answers, IConsentScreen screen, Func<ConsentTexts> texts, Action<bool> apply, bool noPersonalisation = false, Action<string> logError = null)
         {
+            _logError = logError;
             _noPersonalisation = noPersonalisation;
             _answers = answers ?? throw new ArgumentNullException(nameof(answers));
             _screen = screen ?? throw new ArgumentNullException(nameof(screen));
@@ -143,8 +154,8 @@ namespace Nexus.Ads
                 Complete();
                 var closed = _onClosed; // an options request that arrived while the first screen was open
                 _onClosed = null;
-                closed?.Invoke();
-                Changed?.Invoke();
+                Notify(closed, "the privacy options callback");
+                Notify(Changed, "a Changed subscriber");
             });
         }
 
@@ -161,9 +172,20 @@ namespace Nexus.Ads
                 _apply(accepted);
                 var closed = _onClosed;
                 _onClosed = null;
-                closed?.Invoke();
-                Changed?.Invoke();
+                Notify(closed, "the privacy options callback");
+                Notify(Changed, "a Changed subscriber");
             });
+        }
+
+        // Each subscriber runs alone: a throwing one is logged and neither hides the answer from the others nor skips Changed (#510).
+        private void Notify(Action handlers, string what)
+        {
+            if (handlers == null) return;
+            foreach (Action handler in handlers.GetInvocationList())
+            {
+                try { handler(); }
+                catch (Exception ex) { _logError?.Invoke("[Nexus Ads] consent: " + what + " threw " + ex.GetType().Name + ": " + ex.Message); }
+            }
         }
 
         private void Ask(Action<bool> onAnswer)
@@ -185,7 +207,7 @@ namespace Nexus.Ads
             _answered = true;
             var callback = _onAnswered;
             _onAnswered = null;
-            callback?.Invoke();
+            Notify(callback, "a consent completion callback");
         }
 
         void IDisposable.Dispose()

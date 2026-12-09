@@ -42,8 +42,8 @@ namespace Nexus.Ads.Unity
         {
             if (texts == null) throw new ArgumentNullException(nameof(texts));
             if (apply == null) throw new ArgumentNullException(nameof(apply));
-            var answers = new ConsentAnswerStore(new PlayerPrefsPacingStore(), version);
-            answers.Changed += () => AnswerChanged?.Invoke();
+            var answers = new ConsentAnswerStore(new PlayerPrefsPacingStore(), version, Debug.LogError);
+            answers.Changed += RaiseAnswerChanged;
             Answers = answers;
             AdsBootstrap.RegisterSharedConsentFlow(ConsentSource.GameFlow, cfg =>
             {
@@ -53,7 +53,7 @@ namespace Nexus.Ads.Unity
                 // personalised ads are never allowed for a child-directed or under-age build, as the provider's COPPA flag says
                 return CreateFlow(answers, new UitkConsentScreen(style), resolved, apply, cfg.ChildDirected || cfg.UnderAgeOfConsent);
             });
-            AnswerChanged?.Invoke(); // a reader created before this call sees the question
+            RaiseAnswerChanged(); // a reader created before this call sees the question
         }
 
         /// <summary>
@@ -67,8 +67,20 @@ namespace Nexus.Ads.Unity
             RefusedWithoutScreen = noPersonalisation;
             if (noPersonalisation)
                 Debug.LogWarning("[Nexus Ads] consent: child-directed or under-age build: the consent screen is not shown and a refusal is applied (non-personalised ads, no analytics)");
-            AnswerChanged?.Invoke(); // the analytics reader re-reads the state the flag decides
-            return new GameConsentFlow(answers, screen, texts, apply, noPersonalisation);
+            RaiseAnswerChanged(); // the analytics reader re-reads the state the flag decides
+            return new GameConsentFlow(answers, screen, texts, apply, noPersonalisation, Debug.LogError);
+        }
+
+        // Each subscriber runs alone: a throwing one is logged and neither stops the flow's construction nor the other readers (#510).
+        private static void RaiseAnswerChanged()
+        {
+            var handlers = AnswerChanged;
+            if (handlers == null) return;
+            foreach (Action handler in handlers.GetInvocationList())
+            {
+                try { handler(); }
+                catch (Exception ex) { Debug.LogError("[Nexus Ads] consent: an AnswerChanged subscriber threw " + ex.GetType().Name + ": " + ex.Message); }
+            }
         }
 
         internal static ConsentTexts WithSettings(ConsentTexts texts, AdsSettings settings)

@@ -140,6 +140,46 @@ namespace Nexus.Editor.Tests
 #if UNITY_EDITOR
         [Test]
 #endif
+        public void AThrowingCallback_AfterAnAnswer_DoesNotHideTheAnswerFromChangedSubscribers_AndIsLogged()
+        {
+            // issue #510: a throwing onClosed (or onCompleted) skipped Changed, so the US privacy signal missed the answer
+            var screen = new FakeScreen(); var log = new List<string>(); var errors = new List<string>();
+            var flow = new GameConsentFlow(new ConsentAnswerStore(new MemoryStore(), 1), screen, () => new ConsentTexts { Title = "t" },
+                a => log.Add("apply:" + a), false, errors.Add);
+            flow.Changed += () => log.Add("changed");
+            flow.Request(() => { log.Add("completed"); throw new InvalidOperationException("completed boom"); });
+            flow.ShowPrivacyOptions(() => { log.Add("closed1"); throw new InvalidOperationException("closed boom"); });
+            flow.ShowPrivacyOptions(() => log.Add("closed2"));
+            screen.Choose(true);
+            RequireLog(log, "apply:True", "completed", "closed1", "closed2", "changed");
+            Require(errors.Count == 2 && errors[0].Contains("completed boom") && errors[1].Contains("closed boom"), "both throws are logged: " + string.Join(" | ", errors));
+
+            log.Clear(); errors.Clear();
+            flow.ShowPrivacyOptions(() => throw new InvalidOperationException("again"));
+            screen.Choose(false);
+            RequireLog(log, "apply:False", "changed");
+            Require(errors.Count == 1, "the options path logs too");
+        }
+
+#if UNITY_EDITOR
+        [Test]
+#endif
+        public void AThrowingStoreSubscriber_DoesNotSkipTheApplyAfterTheWrite_AndIsLogged()
+        {
+            // issue #510: Write raised Changed unguarded, so a throwing subscriber skipped the flow's apply and completion
+            var screen = new FakeScreen(); var log = new List<string>(); var errors = new List<string>();
+            var answers = new ConsentAnswerStore(new MemoryStore(), 1, errors.Add);
+            answers.Changed += () => throw new InvalidOperationException("store boom");
+            var flow = new GameConsentFlow(answers, screen, () => new ConsentTexts { Title = "t" }, a => log.Add("apply:" + a), false, errors.Add);
+            flow.Request(() => log.Add("completed"));
+            screen.Choose(true);
+            RequireLog(log, "apply:True", "completed");
+            Require(errors.Count == 1 && errors[0].Contains("store boom"), "the throw is logged: " + string.Join(" | ", errors));
+        }
+
+#if UNITY_EDITOR
+        [Test]
+#endif
         public void AnUnreadableStoredAnswer_IsNoAnswer()
         {
             foreach (string raw in new[] { "", "1:", ":1", "1:2", "x:1", "11", "1:10", "-1:1" })
