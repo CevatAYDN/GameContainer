@@ -60,7 +60,7 @@ namespace Nexus.Core.Extensions
         /// save. A save that stopped between deleting the old file and moving the staged one in is loaded from the
         /// staged file, which becomes the save file. A save file that exists but cannot be read (an I/O error) faults
         /// the task with an <see cref="System.IO.IOException"/> and stays untouched. A file that holds no valid save is
-        /// moved to <c>&lt;slot&gt;.sav.unreadable</c>, logged, and then the load returns false, so a new save does not
+        /// moved to <c>&lt;slot&gt;.sav.unreadable</c> (<c>.unreadable.1</c>, <c>.2</c> when one is already kept), logged, and then the load returns false, so a new save does not
         /// destroy it.</summary>
         Task<bool> LoadAsync(string slotName, CancellationToken ct = default);
         /// <summary>Returns true if a save exists for the given slot, the staged file of an interrupted save included.
@@ -390,7 +390,8 @@ namespace Nexus.Core.Extensions
             string aside = file + ".unreadable";
             try
             {
-                File.Delete(aside); // an older kept file; no-op when absent
+                // An older kept file stays: the next free name is <file>.unreadable.1, .2, ... (#471).
+                for (int n = 1; File.Exists(aside); n++) aside = file + ".unreadable." + n;
                 File.Move(file, aside);
             }
             catch (Exception ex) when (ex is IOException || ex is UnauthorizedAccessException)

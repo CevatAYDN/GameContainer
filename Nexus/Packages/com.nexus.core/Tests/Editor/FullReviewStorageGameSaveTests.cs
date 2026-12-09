@@ -114,6 +114,26 @@ namespace Nexus.Editor.Tests
                 "A save accepted after a capture-time delete must still create the newer slot.");
         }
 
+#if UNITY_EDITOR
+        [Test]
+#endif
+        public async Task ASecondUnreadableSave_DoesNotOverwriteTheFirstKeptFile()
+        {
+            using var files = new Files();
+            using var manager = new GameSaveManager();
+            manager.RegisterModel(new Model { Value = "x" });
+            string file = Path.Combine(GameSaveManager.TestSaveDirectory, "saves", "slot.sav");
+            await manager.SaveAsync("slot");
+            File.WriteAllText(file, "first bad");
+            bool firstLoaded = await manager.LoadAsync("slot");
+            await manager.SaveAsync("slot");
+            File.WriteAllText(file, "second bad");
+            bool secondLoaded = await manager.LoadAsync("slot");
+            string kept = string.Join("|", Array.ConvertAll(Directory.GetFiles(Path.GetDirectoryName(file), "slot.sav.unreadable*"), File.ReadAllText));
+            Require(!firstLoaded && !secondLoaded && kept.Contains("first bad") && kept.Contains("second bad"),
+                $"Both unreadable saves must be kept: loaded={firstLoaded}/{secondLoaded}, kept contents='{kept}'.");
+        }
+
         private static void Require(bool condition, string message)
         {
             if (!condition) throw new InvalidOperationException(message);
