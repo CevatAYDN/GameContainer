@@ -173,7 +173,8 @@ namespace Nexus.Core
         public IReadOnlyList<(INexusPlugin plugin, PluginContext context)> GetPluginsSnapshot() => _pluginsReadOnlyCopy;
 
         public ISignalBus SignalBus { get; }
-        public CancellationToken LifetimeToken => _cts.Token;
+        // Taken once: reading Token from the disposed CTS throws, and a view can be enabled after its context ended.
+        public CancellationToken LifetimeToken { get; }
         /// <summary>True once binding configuration and validation have completed successfully.</summary>
         public bool IsInjectionReady => _configurationComplete && !IsDisposed;
         /// <summary>True after asynchronous service and lifecycle startup completes.</summary>
@@ -205,6 +206,7 @@ namespace Nexus.Core
         internal Context(Context parent, ContextData contextData, NexusDI container,
             CommandPoolManager poolManager, bool ownsContextData = false)
         {
+            LifetimeToken = _cts.Token;
             _parent = parent;
             _contextData = contextData;
             _ownsContextData = ownsContextData;

@@ -285,6 +285,18 @@ namespace Nexus.Editor.Tests
             Assert.AreEqual(5, failures); Assert.AreEqual(1, saved);
         }
 
+        // Audit 2026-12-09: the token came from the disposed CTS, so a view enabled after a scene change (UIManager finishing an
+        // open) threw ObjectDisposedException from ViewRegistration in every build
+        [Test]
+        public void LifetimeTokenOfADisposedContext_IsCancelled_AndDoesNotThrow()
+        {
+            var context = new Context();
+            context.Dispose();
+            bool cancelled = false;
+            Assert.DoesNotThrow(() => cancelled = context.LifetimeToken.IsCancellationRequested);
+            Assert.IsTrue(cancelled);
+        }
+
         [Test]
         public void ThrowingCancellation_StillDisposesAndUnregistersContext()
         {
