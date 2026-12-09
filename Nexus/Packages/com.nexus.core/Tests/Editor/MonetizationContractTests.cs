@@ -35,6 +35,17 @@ namespace Nexus.Editor.Tests
         public bool IsOwned(string productId) => Owned.Contains(productId);
     }
 
+    /// <summary>A store whose start answers later, as Unity IAP's connect and product fetch do (#467).</summary>
+    internal sealed class DeferredStoreAdapter : IIapStoreAdapter
+    {
+        public int Initializes;
+        public Action<bool> Answer;
+        public void Initialize(List<ProductDefinition> products, Action<bool> onInitialized) { Initializes++; Answer = onInitialized; }
+        public void Purchase(string productId, Action<bool, string> onComplete) => onComplete?.Invoke(false, "unavailable");
+        public void Restore(Action<bool> onComplete) => onComplete?.Invoke(false);
+        public bool IsOwned(string productId) => false;
+    }
+
     /// <summary>
     /// The contract a shipped game needed from the monetization services: structured outcomes, readiness
     /// and store-change events, localized prices and privacy options, each degrading predictably for
@@ -171,6 +182,60 @@ namespace Nexus.Editor.Tests
 
             Assert.That(raised, Is.EqualTo(1));
             Assert.That(iap.IsStoreAvailable, Is.True);
+        }
+
+        // #467: between SetStoreAdapter and the store's answer IsStoreAvailable is false, and nothing told a game the store was
+        // still starting, so its purchase row showed "unavailable" while Unity IAP connected and fetched products.
+        [Test]
+        public void IsStoreStarting_UntilTheStoreAnswers_ThenStoreChangedFires()
+        {
+            using var iap = new IapService();
+            int raised = 0;
+            iap.StoreChanged += () => raised++;
+            var store = new DeferredStoreAdapter();
+
+            iap.SetStoreAdapter(store);
+            Assert.That(iap.IsStoreStarting, Is.True);
+
+            store.Answer(false);
+            Assert.That(iap.IsStoreStarting, Is.False);
+            Assert.That(raised, Is.EqualTo(1), "a failed start is a store change the game can show");
+            Assert.That(iap.IsStoreAvailable, Is.False);
+            UnityEngine.TestTools.LogAssert.Expect(UnityEngine.LogType.Warning, "[IapService] Store adapter initialized: False");
+        }
+
+        // #467: the adapter answers false to a second Initialize during its connect, so the service logged a failure that was not one
+        [Test]
+        public void SameAdapterAgainWhileStarting_DoesNotStartItAgain()
+        {
+            using var iap = new IapService();
+            var store = new DeferredStoreAdapter();
+
+            iap.SetStoreAdapter(store);
+            iap.SetStoreAdapter(store);
+            Assert.That(store.Initializes, Is.EqualTo(1));
+
+            store.Answer(true);
+            Assert.That(iap.IsStoreStarting, Is.False);
+            iap.SetStoreAdapter(store);
+            Assert.That(store.Initializes, Is.EqualTo(2), "a started store set again starts again, as before");
+        }
+
+        [Test]
+        public void ALateAnswerOfAReplacedStore_DoesNotEndTheNewStart()
+        {
+            using var iap = new IapService();
+            int raised = 0;
+            iap.StoreChanged += () => raised++;
+            var first = new DeferredStoreAdapter();
+            var second = new DeferredStoreAdapter();
+
+            iap.SetStoreAdapter(first);
+            iap.SetStoreAdapter(second);
+            first.Answer(true);
+
+            Assert.That(iap.IsStoreStarting, Is.True);
+            Assert.That(raised, Is.EqualTo(0));
         }
     }
 }

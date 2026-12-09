@@ -49,7 +49,10 @@ namespace Nexus.Core.Services
         string GetLocalizedPrice(string productId);
         /// <summary>True when purchases can be attempted now: the adapter reports availability; without an adapter, false in every build.</summary>
         bool IsStoreAvailable { get; }
-        /// <summary>Raised when the adapter reports a store change (connected, products or purchases fetched, restore).</summary>
+        /// <summary>True from <see cref="SetStoreAdapter"/> until the store answers its start (issue #467); <see cref="StoreChanged"/>
+        /// fires when a start that was still running at that call's return ends. Show "loading" while true, "unavailable" only after.</summary>
+        bool IsStoreStarting => false;
+        /// <summary>Raised when the adapter reports a store change (connected, products or purchases fetched, restore), and when a start ends (<see cref="IsStoreStarting"/>).</summary>
         event Action StoreChanged;
         /// <summary>A paid consumable the game did not request in this session (issue #204): grant it here. Subscribe before
         /// <see cref="SetStoreAdapter"/>: the store's purchase fetch at its start reports one. Without a handler the adapter leaves
@@ -68,6 +71,8 @@ namespace Nexus.Core.Services
         private IIapStoreAdapter _adapter;
         // The adapter whose Initialize answered true: a store-info-less adapter is available and its ownership known only then (#183)
         private IIapStoreAdapter _startedAdapter;
+        // The adapter whose Initialize has not answered yet (#467); under _adapterLock
+        private IIapStoreAdapter _startingAdapter;
         private bool _disposed; // under _adapterLock, as AdService's _disposeState (#392): a disposed service takes no adapter (#453)
         public event Action StoreChanged;
         private readonly Action _forwardStoreChanged;
@@ -111,7 +116,8 @@ namespace Nexus.Core.Services
         }
 
         /// <summary>Sets the store and starts it with the registered catalog. The adapter it replaces is disposed when it is
-        /// <see cref="IDisposable"/> (issue #118); setting the same adapter again only starts it again.</summary>
+        /// <see cref="IDisposable"/> (issue #118); setting the same adapter again starts it again, unless its start is still
+        /// running (issue #467): then the call does nothing.</summary>
         /// <exception cref="ObjectDisposedException">The service is disposed (as <c>AdService.SetAdapter</c>): the adapter is neither stored nor started (#453).</exception>
         public void SetStoreAdapter(IIapStoreAdapter adapter)
         {
@@ -125,9 +131,12 @@ namespace Nexus.Core.Services
             lock (_adapterLock)
             {
                 if (_disposed) throw new ObjectDisposedException(nameof(IapService));
+                // Unity IAP answers false to an Initialize during its connect, which logged a failure that was not one (#467)
+                if (adapter != null && ReferenceEquals(_startingAdapter, adapter)) return;
                 previous = _adapter;
                 _adapter = adapter;
                 _startedAdapter = null;
+                _startingAdapter = adapter;
                 toInitialize = adapter;
                 if (previous is IIapUnrequestedPurchaseAdapter previousUnrequested) previousUnrequested.UnrequestedPurchase -= _forwardUnrequested;
                 if (_unrequested != null && adapter is IIapUnrequestedPurchaseAdapter unrequested) unrequested.UnrequestedPurchase += _forwardUnrequested;
@@ -142,14 +151,22 @@ namespace Nexus.Core.Services
             // Initialize OUTSIDE the lock: store SDKs may block or re-enter this service
             // (e.g. invoke the callback synchronously), and holding the lock across that
             // would deadlock any other caller.
+            bool returned = false; // under _adapterLock: an answer inside Initialize is seen by the caller, no event needed
             toInitialize?.Initialize(productList, (success) =>
             {
+                bool ended = false;
                 // a late answer of a replaced adapter does not mark the current one
-                lock (_adapterLock) { if (ReferenceEquals(_adapter, toInitialize)) _startedAdapter = success ? toInitialize : null; }
+                lock (_adapterLock)
+                {
+                    if (ReferenceEquals(_adapter, toInitialize)) _startedAdapter = success ? toInitialize : null;
+                    if (ReferenceEquals(_startingAdapter, toInitialize)) { _startingAdapter = null; ended = returned; }
+                }
                 // a store that did not start is a failure: every build's log names it (#164)
                 if (success) NexusRuntime.Logger?.Log("[IapService] Store adapter initialized: True");
                 else NexusLog.WarnAlways("[IapService] Store adapter initialized: False");
+                if (ended) StoreChanged?.Invoke();
             });
+            lock (_adapterLock) returned = true;
         }
 
         /// <summary>Adds products to the catalog. Register every product before <see cref="SetStoreAdapter"/>: the store
@@ -202,6 +219,8 @@ namespace Nexus.Core.Services
             }
             return GetProduct(productId)?.PriceString;
         }
+
+        public bool IsStoreStarting { get { lock (_adapterLock) return _startingAdapter != null; } }
 
         public bool IsStoreAvailable
         {
@@ -306,6 +325,7 @@ namespace Nexus.Core.Services
                 adapter = _adapter;
                 _adapter = null;
                 _startedAdapter = null;
+                _startingAdapter = null;
                 _unrequested = null;
             }
             StoreChanged = null;
