@@ -372,7 +372,11 @@ namespace Nexus.Ads.Editor
                 string quoted = string.Join(", ", wanted.Select(s => "\"" + s + "\""));
                 string block = "  \"scopedRegistries\": [" + nl + "    { \"name\": \"package.openupm.com\", \"url\": \"" + OpenUpm + "\", \"scopes\": [ " + quoted + " ] }" + nl + "  ]," + nl;
                 if (Regex.IsMatch(manifestJson, "\"scopedRegistries\"\\s*:\\s*\\["))
-                    return Regex.Replace(manifestJson, "(\"scopedRegistries\"\\s*:\\s*\\[)", "$1" + nl + "    { \"name\": \"package.openupm.com\", \"url\": \"" + OpenUpm + "\", \"scopes\": [ " + quoted + " ] },", RegexOptions.None, TimeSpan.FromSeconds(1));
+                {
+                    // an empty array takes the entry without a comma: "[ {..}, ]" is not JSON the package manager reads
+                    bool empty = Regex.IsMatch(manifestJson, "\"scopedRegistries\"\\s*:\\s*\\[\\s*\\]");
+                    return Regex.Replace(manifestJson, "(\"scopedRegistries\"\\s*:\\s*\\[)", "$1" + nl + "    { \"name\": \"package.openupm.com\", \"url\": \"" + OpenUpm + "\", \"scopes\": [ " + quoted + " ] }" + (empty ? "" : ","), RegexOptions.None, TimeSpan.FromSeconds(1));
+                }
                 int brace = manifestJson.IndexOf('{');
                 return manifestJson.Insert(brace + 1, nl + block.TrimEnd('\r', '\n'));
             }

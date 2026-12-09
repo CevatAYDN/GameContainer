@@ -99,7 +99,11 @@ namespace Nexus.Ads.Editor
     /// </summary>
     public static class ManifestPinning
     {
-        private static readonly Regex Entry = new Regex("\"(com\\.nexus\\.ads[a-z.]*)\"\\s*:\\s*\"([^\"]*GameContainer\\.git\\?path=[^\"#]*#)([0-9a-f]{7,40})\"", RegexOptions.IgnoreCase);
+        private static readonly Regex Entry = new Regex("\"(com\\.nexus\\.ads[a-z.]*)\"\\s*:\\s*\"([^\"]*GameContainer\\.git\\?path=[^\"#]*#)([^\"]+)\"", RegexOptions.IgnoreCase);
+        private static readonly Regex CommitHash = new Regex("^[0-9a-f]{7,40}$", RegexOptions.IgnoreCase);
+
+        // a short hash and the full form of one commit are the same pin
+        private static bool SameCommit(string a, string b) => a.StartsWith(b, StringComparison.OrdinalIgnoreCase) || b.StartsWith(a, StringComparison.OrdinalIgnoreCase);
 
         /// <summary>The git-pinned family entries: name → commit.</summary>
         public static Dictionary<string, string> Pins(string manifestJson)
@@ -113,12 +117,15 @@ namespace Nexus.Ads.Editor
         public static string Fault(string manifestJson)
         {
             var pins = Pins(manifestJson);
+            foreach (var pair in pins)
+                if (!CommitHash.IsMatch(pair.Value))
+                    return pair.Key + " is pinned at " + pair.Value + ", which is not a commit; a game pins a commit on main.";
             if (pins.Count < 2) return null;
             string first = null, firstName = null;
             foreach (var pair in pins)
             {
                 if (first == null) { first = pair.Value; firstName = pair.Key; continue; }
-                if (!string.Equals(first, pair.Value, StringComparison.OrdinalIgnoreCase))
+                if (!SameCommit(first, pair.Value))
                     return firstName + " is pinned at " + first + " but " + pair.Key + " at " + pair.Value + "; the family packages must share one commit.";
             }
             return null;

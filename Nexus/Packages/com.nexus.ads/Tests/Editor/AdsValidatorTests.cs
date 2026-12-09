@@ -592,6 +592,28 @@ namespace Nexus.Ads.Tests
             Assert.AreEqual(CheckResult.Pass, Check(Run(AdsValidator.Tab.Release), "manifest.pins").Result);
         }
 
+        private const string Core40 = "eee5c2f5ddffb90c6100871a1971cccfd310c1bc";
+        private static string FamilyManifest(string coreRef, string providerRef) =>
+            "{ \"dependencies\": { \"com.nexus.ads\": \"https://github.com/CevatAYDN/GameContainer.git?path=/Nexus/Packages/com.nexus.ads#" + coreRef + "\", \"com.nexus.ads.levelplay\": \"https://github.com/CevatAYDN/GameContainer.git?path=/Nexus/Packages/com.nexus.ads.levelplay#" + providerRef + "\" } }";
+
+        [Test]
+        public void FamilyPackages_PinnedToATagNextToACommit_Fail()
+        {
+            _probe.Manifest = FamilyManifest(Core40, "v0.6.0");
+            var check = Check(Run(AdsValidator.Tab.Release), "manifest.pins");
+            Assert.AreEqual(CheckResult.Fail, check.Result);
+            StringAssert.Contains("v0.6.0", check.message);
+        }
+
+        [Test]
+        public void FamilyPackages_ShortAndFullFormOfOneCommit_Pass()
+        {
+            _probe.Manifest = FamilyManifest(Core40, Core40.Substring(0, 7));
+            Assert.AreEqual(CheckResult.Pass, Check(Run(AdsValidator.Tab.Release), "manifest.pins").Result);
+            _probe.Manifest = FamilyManifest(Core40, Core40);
+            Assert.AreEqual(CheckResult.Pass, Check(Run(AdsValidator.Tab.Release), "manifest.pins").Result);
+        }
+
         [Test]
         public void Report_CountsAndOutcome_AreConsistent()
         {

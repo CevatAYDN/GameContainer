@@ -269,5 +269,17 @@ namespace Nexus.Ads.Tests
             string broad = AndroidSetup.WithOpenUpmScopes(GitManifest, new[] { "com.google" });
             Assert.AreEqual(broad, AndroidSetup.WithOpenUpmScopes(broad, new[] { "com.google.ads.mobile" }), "a broader scope already covers the package");
         }
+
+        [Test]
+        public void OpenUpmScopes_InAnEmptyScopedRegistriesArray_LeavesStrictJson()
+        {
+            string manifest = "{\n  \"scopedRegistries\": [],\n  \"dependencies\": {\n    \"com.nexus.ads\": \"x\"\n  }\n}\n";
+            string added = AndroidSetup.WithOpenUpmScopes(manifest, new[] { "com.google.external-dependency-manager" });
+            Assert.IsFalse(System.Text.RegularExpressions.Regex.IsMatch(added, @",\s*\]"), "a trailing comma is not JSON Unity's package manager reads: " + added);
+            var parsed = JsonUtility.FromJson<ManifestRegistries>(added);
+            Assert.AreEqual(1, parsed.scopedRegistries.Length, added);
+            Assert.AreEqual("https://package.openupm.com", parsed.scopedRegistries[0].url);
+            CollectionAssert.AreEqual(new[] { "com.google.external-dependency-manager" }, parsed.scopedRegistries[0].scopes);
+        }
     }
 }
