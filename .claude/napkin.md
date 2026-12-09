@@ -16,3 +16,15 @@ Read the whole file before any development. Each problem goes in as one line the
 - A Python heredoc turns `\b` in a C# verbatim regex into a backspace byte (0x08): the #462 check compiled but never matched. Check new regex lines with `od -c` or `grep -c -P '\x08'`, or write them with Edit.
 - Batch PlayMode on this PC plays no audio: `AudioSource.isPlaying` stays false after `Play()`. A test that needs busy voices ends Inconclusive here; lock the contract another way (#461 checks the voice count after start).
 - Red by a missing API is not a red run. Add the API as a stub that keeps the old behaviour (#467 `IsStoreStarting => false`, #461 a no-op property), run red, then implement.
+- The same heredoc problem turns `\n` inside a C# char or string literal into a raw newline: the #474 branch did not compile (`'<newline>'`), and the harness never builds `com.nexus.iap.unity`. Write C# with the Edit tool; after a shell edit check with `grep -n "'$"` or `od -c`.
+- A package the harness does not compile (iap.unity, googleplay, capture, editor code) is proven only by a Unity run in the development project or its proof project. A green harness says nothing about it.
+- `Assert.ThrowsAsync` (and `.Wait()`/`.Result`) on the main thread deadlocks a PlayMode test whose task resumes on Unity's SynchronizationContext: the batch run hangs. Use `yield return` over the task and catch.
+- Do not remove a worktree or `branch -D` before `git log -1` shows the cherry-pick committed: a conflicting pick (#471) was lost that way and came back only through `CHERRY_PICK_HEAD`.
+- A "keep both" conflict script must not be used on code: on `EconomyReceiptTests.cs` it put a test inside another method. Apply only the added hunk to a code file; keep-both is for changelog lines.
+- Keep-both on a changelog can duplicate an entry when two branches carry it (#482 appeared twice, once with a stale test id). Grep the issue number after every changelog merge.
+- Harness test ids must be unique across all suites: `CG21` existed in `CodeGenNamingSuite` when a branch added another `CG21` in `CodeGenSuite` (renamed `CG22`).
+- PlayerPrefs written by a test persist in the registry (`HKCU\Software\Unity\UnityEditor\<company>\<product>`) into the next test and the next run. The #474 ledger made an unrelated IAP test fail until both IAP fixtures cleared the key in SetUp and TearDown.
+- Unity IAP keeps its built-in store names registered: a test cannot `AddNewCustomStore` named `GooglePlay` (duplicate key). Drive Google Play logic with `SetStoreAsDefault(GooglePlay.Name)` and reflection, as `UnityIapAdapterTests` does.
+- An audit scenario that no test can make fail is not a defect: #472's UIManager path stayed green without the fix (16/16), so the changelog and the issue name only what was reproduced.
+- Agents that run in parallel must not write the CHANGELOG: they report the line and the main session writes it at merge time.
+- A Unity test that compares `Time.fixedDeltaTime` with the literal it set fails: the engine stores its own rounding (0.01 reads back 0.00999999326). Compare with the value read back after setting it (#487).
