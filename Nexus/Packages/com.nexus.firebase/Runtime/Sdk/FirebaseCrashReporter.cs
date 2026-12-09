@@ -21,6 +21,8 @@ namespace Nexus.Firebase.Sdk
     {
         [ThreadStatic] private static bool _reporting;
 
+        private const string CommandFailureLine = "[Nexus] Command ";
+        private readonly System.Collections.Generic.List<string> _loggedFailures = new System.Collections.Generic.List<string>();
         private readonly CrashContext _context = new CrashContext();
         private ISignalSubscription _commandFailures;
         private bool _ready;
@@ -42,7 +44,7 @@ namespace Nexus.Firebase.Sdk
             // Listening before the SDK starts: an error logged meanwhile is the likeliest configuration failure, and the context
             // holds it until the SDK is ready (issue #171).
             Application.logMessageReceivedThreaded += OnLog;
-            _commandFailures = SignalBus.Subscribe<CommandFailedSignal>(failed => RecordNonFatal(failed.Exception));
+            _commandFailures = SignalBus.Subscribe<CommandFailedSignal>(OnCommandFailed);
 
             try
             {
@@ -133,8 +135,33 @@ namespace Nexus.Firebase.Sdk
             // Exceptions are Crashlytics's own to report; only the errors the game logged on purpose are turned into non-fatals here.
             if (type == LogType.Error || type == LogType.Assert)
             {
+                // The recovery engine logs "[Nexus] Command X failed" on every plan but fires CommandFailedSignal only on Skip: remember
+                // the line, so the signal that follows does not record the same failure again (#476).
+                if (condition != null && condition.StartsWith(CommandFailureLine, StringComparison.Ordinal))
+                {
+                    lock (_loggedFailures)
+                    {
+                        if (_loggedFailures.Count >= 8) _loggedFailures.RemoveAt(0); // Abort, Retry and Fallback lines are never claimed
+                        _loggedFailures.Add(condition);
+                    }
+                }
                 RecordNonFatal(new LoggedErrorException(condition, stackTrace));
             }
+        }
+
+        private void OnCommandFailed(CommandFailedSignal failed)
+        {
+            string line = $"{CommandFailureLine}{failed.SourceCommand?.Name} failed: {failed.Exception?.Message}";
+            lock (_loggedFailures)
+            {
+                int at = _loggedFailures.FindIndex(logged => logged.StartsWith(line, StringComparison.Ordinal));
+                if (at >= 0)
+                {
+                    _loggedFailures.RemoveAt(at);
+                    return;
+                }
+            }
+            RecordNonFatal(failed.Exception); // no log line reached Unity (a custom logger): the signal is the only record
         }
     }
 }

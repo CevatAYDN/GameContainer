@@ -97,6 +97,7 @@ namespace NexusBench
             TestAsyncOnlyFallbackRejectedInSyncContext();
             TestNoStrategyRegistered_FallsThroughToSkip();
             TestCommandTimeoutCancelsHangingCommand();
+            TestFailedCommand_IsOneCrashlyticsRecord_OnEveryPlan();
 
             Console.WriteLine();
             Console.WriteLine(_failures == 0
@@ -144,6 +145,67 @@ namespace NexusBench
             finally
             {
                 Teardown(bus, pool, container);
+            }
+        }
+
+        // Issue #476: FirebaseCrashReporter records every LogError line (OnLog) and every CommandFailedSignal. Only the Skip plan
+        // fires the signal, and every plan logs the failure, so Skip was recorded twice. The harness does not compile
+        // com.nexus.firebase: CrashRecordMirror repeats the reporter's two entry points and its dedup, and the Unity test
+        // FullReviewPlatformFirebaseTests.CrashReporter_ASkippedCommand_IsRecordedOnce_AndALogLineAloneStillIsRecorded runs the real reporter.
+        private sealed class CrashRecordMirror
+        {
+            public bool Dedup;
+            public int Records;
+            private readonly System.Collections.Generic.List<string> _seen = new System.Collections.Generic.List<string>();
+
+            public void OnLog(string level, string text)
+            {
+                if (level != "Error") return;
+                Records++;
+                if (Dedup && text != null && text.StartsWith("[Nexus] Command ")) _seen.Add(text);
+            }
+
+            public void OnFailed(CommandFailedSignal failed)
+            {
+                if (Dedup)
+                {
+                    string line = $"[Nexus] Command {failed.SourceCommand.Name} failed: {failed.Exception.Message}";
+                    int at = _seen.FindIndex(x => x.StartsWith(line));
+                    if (at >= 0) { _seen.RemoveAt(at); return; }
+                }
+                Records++;
+            }
+        }
+
+        private static void TestFailedCommand_IsOneCrashlyticsRecord_OnEveryPlan()
+        {
+            var plans = new (string Name, Func<TestRecoveryStrategy> Strategy, Type Command)[]
+            {
+                ("Skip", () => new TestRecoveryStrategy { DecisionFactory = c => RecoveryDecision.Skip() }, typeof(ThrowingCommand)),
+                ("Abort", () => new TestRecoveryStrategy { DecisionFactory = c => RecoveryDecision.Abort() }, typeof(ThrowingCommand)),
+                ("Retry", () => new TestRecoveryStrategy { DecisionFactory = c => RecoveryDecision.Retry(3) }, typeof(RetryOnceCommand)),
+                ("Fallback", () => new TestRecoveryStrategy { DecisionFactory = c => new RecoveryDecision(RecoveryAction.Fallback, typeof(GenericOnlyFallbackCommand), 0) }, typeof(ThrowingCommand)),
+            };
+            foreach (var plan in plans)
+            {
+                var mirror = new CrashRecordMirror { Dedup = true };
+                var (container, bus, pool, _, _) = Setup(plan.Strategy());
+                Action<string, string> listen = mirror.OnLog;
+                UnityEngine.Debug.Logged += listen;
+                var sub = bus.Subscribe<CommandFailedSignal>(mirror.OnFailed);
+                try
+                {
+                    bus.RegisterCommand(typeof(FailSignal), plan.Command, ExecutionMode.Sequential, 0, false);
+                    try { bus.Fire(new FailSignal(1)); } catch (NexusRecoveryAbortException) { }
+                    Check($"REC476. {plan.Name}_FailedCommand_IsOneCrashlyticsRecord", mirror.Records == 1,
+                        $"records={mirror.Records} (expected 1: the log line, or the signal when no log line reached the reporter)");
+                }
+                finally
+                {
+                    UnityEngine.Debug.Logged -= listen;
+                    sub.Dispose();
+                    Teardown(bus, pool, container);
+                }
             }
         }
 

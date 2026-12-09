@@ -226,6 +226,34 @@ namespace Nexus.Editor.Tests
                 "the held ones arrive, the recursion guard drops the SDK's own, and later ones go straight through");
         }
 
+        // Issue #476: the engine logs the failure (LogError) on every plan and fires CommandFailedSignal on Skip: one record each
+        [Test]
+        public async Task CrashReporter_ASkippedCommand_IsRecordedOnce_AndALogLineAloneStillIsRecorded()
+        {
+            var io = new CrashIo();
+            io.Consent.Set(ConsentState.NotRequired, AnalyticsChoice.Unknown);
+            using var test = Bind(io.Service, io.Consent);
+            await test.InitializeAsync();
+            var ex = new InvalidOperationException("boom");
+            string line = "[Nexus] Command PayCommand failed: boom";
+
+            UnityEngine.TestTools.LogAssert.Expect(UnityEngine.LogType.Error, line + "\nstack");
+            UnityEngine.Debug.LogError(line + "\nstack");
+            test.Context.SignalBus.Fire(new CommandFailedSignal(ex, typeof(PayCommand), null));
+            Assert.That(io.Calls.FindAll(c => c.StartsWith("exception:")).Count, Is.EqualTo(1), "Skip: the log line and the signal are one failure");
+
+            io.Calls.Clear();
+            test.Context.SignalBus.Fire(new CommandFailedSignal(ex, typeof(PayCommand), null));
+            Assert.That(io.Calls.FindAll(c => c.StartsWith("exception:")).Count, Is.EqualTo(1), "No log line reached Unity: the signal is the record");
+
+            io.Calls.Clear();
+            UnityEngine.TestTools.LogAssert.Expect(UnityEngine.LogType.Error, line + "\nstack");
+            UnityEngine.Debug.LogError(line + "\nstack");
+            Assert.That(io.Calls.FindAll(c => c.StartsWith("exception:")).Count, Is.EqualTo(1), "Abort, Retry, Fallback: the log line is the record");
+        }
+
+        private sealed class PayCommand { }
+
         [Test]
         public async Task P08_RemovedAndReaddedKey_NotifiesAndUsesFallbackBetweenFetches()
         {
