@@ -153,6 +153,8 @@ namespace Nexus.Core.Services
         // share ONE throttler singleton, so each must use its own slot — otherwise one's
         // pending write silently clobbers the other's (the pre-multi-owner data-loss bug).
         private const string SaveOwner = "economy";
+        private const string LongKeyPrefix = "NT_Eco_";
+        private const string BigKeyPrefix = "NT_EcoBig_";
         private Action _persistAllBalancesNow;
 
         // Anti-cheat: balances are XOR-masked in RAM (SecureObservableLong), matching the
@@ -191,6 +193,11 @@ namespace Nexus.Core.Services
         private readonly ConcurrentDictionary<string, SavedBalance> _prefetched = new();
         private volatile bool _disposed;
         private volatile bool _disposing;
+        // The store whose KeyImported this service listens to (#505), taken at the first read of a currency.
+        private readonly object _subscribeLock = new object();
+        private IPlayerPrefsService _subscribedStore;
+        // Counts imports: a prefetch that read before one and stores after it reads again (#505).
+        private int _importCount;
 
         public override ValueTask InitializeAsync(CancellationToken ct)
         {
@@ -561,7 +568,13 @@ namespace Nexus.Core.Services
             unavailableKey = null;
             if (_disposed || _disposing || string.IsNullOrEmpty(currencyId) || _balances.ContainsKey(currencyId)
                 || _bigBalances.ContainsKey(currencyId) || _prefetched.ContainsKey(currencyId)) return true;
-            if (!TryReadSaved(currencyId, out var saved, out unavailableKey)) return false;
+            SavedBalance saved;
+            int imports;
+            do
+            {
+                imports = Volatile.Read(ref _importCount);
+                if (!TryReadSaved(currencyId, out saved, out unavailableKey)) return false;
+            } while (imports != Volatile.Read(ref _importCount)); // an import landed during the read: it may be stale
             _prefetched[currencyId] = saved;
             return true;
         }
@@ -578,6 +591,7 @@ namespace Nexus.Core.Services
             unavailableKey = EconomyWalletCodec.Key(currencyId);
             var store = Store;
             if (store == null) return true;
+            SubscribeTo(store);
             try
             {
                 var walletStatus = store.TryGetString(unavailableKey, out var wallet);
@@ -589,7 +603,7 @@ namespace Nexus.Core.Services
                     saved = new SavedBalance(isBig, bigAmount, !isBig, amount, receipts);
                     return true;
                 }
-                unavailableKey = $"NT_EcoBig_{currencyId}";
+                unavailableKey = BigKeyPrefix + currencyId;
                 if (!TryHasSavedValue(store, unavailableKey, out bool present)) return false;
                 if (present)
                 {
@@ -598,7 +612,7 @@ namespace Nexus.Core.Services
                     saved = new SavedBalance(true, big, false, 0L);
                     return true;
                 }
-                unavailableKey = $"NT_Eco_{currencyId}";
+                unavailableKey = LongKeyPrefix + currencyId;
                 if (!TryHasSavedValue(store, unavailableKey, out present)) return false;
                 if (!present) return true;
                 long value = store.GetLong(unavailableKey, long.MinValue);
@@ -763,13 +777,13 @@ namespace Nexus.Core.Services
         {
             if (saved.ReceiptIds != null) _receiptIds[currencyId] = saved.ReceiptIds;
             BigDouble savedAmount = BigDouble.Zero;
-            if (_balances.TryGetValue(currencyId, out var existingLong))
-            {
-                savedAmount = new BigDouble(existingLong.Value);
-            }
-            else if (saved.HasBig)
+            if (saved.HasBig)
             {
                 savedAmount = saved.Big;
+            }
+            else if (_balances.TryGetValue(currencyId, out var existingLong))
+            {
+                savedAmount = new BigDouble(existingLong.Value);
             }
             else if (saved.HasLong)
             {
@@ -889,7 +903,7 @@ namespace Nexus.Core.Services
                         }
                         else
                         {
-                            string key = $"NT_Eco_{kvp.Key}";
+                            string key = LongKeyPrefix + kvp.Key;
                             store.SetLong(key, kvp.Value.Value);
                             keys.Add(key);
                         }
@@ -903,14 +917,14 @@ namespace Nexus.Core.Services
                         keys.Add(EconomyWalletCodec.Key(kvp.Key));
                         continue;
                     }
-                    string bigKey = $"NT_EcoBig_{kvp.Key}";
+                    string bigKey = BigKeyPrefix + kvp.Key;
                     store.SetBigDouble(bigKey, kvp.Value.Value);
                     keys.Add(bigKey);
                     // The legacy long key goes once, after the first write of the big one (#300): each flush deleted it
                     // again, with the store's disk checks under this lock.
                     if (_legacyKeyDeleted.Add(kvp.Key))
                     {
-                        string legacyKey = $"NT_Eco_{kvp.Key}";
+                        string legacyKey = LongKeyPrefix + kvp.Key;
                         store.DeleteKey(legacyKey);
                         keys.Add(legacyKey);
                     }
@@ -997,6 +1011,79 @@ namespace Nexus.Core.Services
             catch (Exception ex) { NexusLog.WarnAlways($"[Economy] Big earn validation failed for '{currencyId}': {ex.Message}"); }
         }
 
+        private void SubscribeTo(IPlayerPrefsService store)
+        {
+            lock (_subscribeLock)
+            {
+                if (_subscribedStore != null || _disposed || _disposing) return;
+                _subscribedStore = store;
+                store.KeyImported += OnKeyImported;
+            }
+        }
+
+        private static string ImportedCurrency(string key)
+        {
+            if (key.StartsWith(EconomyWalletCodec.KeyPrefix, StringComparison.Ordinal)) return key.Substring(EconomyWalletCodec.KeyPrefix.Length);
+            if (key.StartsWith(BigKeyPrefix, StringComparison.Ordinal)) return key.Substring(BigKeyPrefix.Length);
+            if (key.StartsWith(LongKeyPrefix, StringComparison.Ordinal)) return key.Substring(LongKeyPrefix.Length);
+            return null;
+        }
+
+        // #505: a successful import replaced a key. A loaded currency re-reads it in place (its observables keep their subscribers);
+        // one that is not loaded reads it at its first touch. The storage lock is already released; this takes _balanceLock, then the store.
+        private void OnKeyImported(string key)
+        {
+            string currencyId = string.IsNullOrEmpty(key) ? null : ImportedCurrency(key);
+            if (currencyId == null) return;
+            string discarded = null;
+            Interlocked.Increment(ref _importCount);
+            lock (_balanceLock)
+            {
+                if (_disposed || _disposing) return;
+                _prefetched.TryRemove(currencyId, out _);
+                bool hasLong = _balances.TryGetValue(currencyId, out var longBalance);
+                bool hasBig = _bigBalances.TryGetValue(currencyId, out var bigBalance);
+                if (!hasLong && !hasBig) return;
+                if (!TryReadSaved(currencyId, out var saved, out var unreadableKey))
+                {
+                    // Restart equivalence: the currency leaves RAM, so every touch meets the same unreadable first-touch refusal as
+                    // on a fresh service, and no flush can write the old balance over the import. Its old observables go quiet.
+                    if (_balances.TryRemove(currencyId, out var oldLong)) oldLong.ClearOnChanged();
+                    if (_bigBalances.TryRemove(currencyId, out var oldBig)) oldBig.ClearOnChanged();
+                    _receiptIds.Remove(currencyId);
+                    _walletTails.Remove(currencyId);
+                    _pendingEarnNotices.Remove(currencyId);
+                    _legacyKeyDeleted.Remove(currencyId);
+                    NexusLog.WarnAlways($"[Economy] The imported '{unreadableKey}' of '{currencyId}' cannot be decoded: the loaded balance was dropped and every touch is refused until a valid import or restore.");
+                    return;
+                }
+                BigDouble before = hasBig ? bigBalance.Value : new BigDouble(longBalance.Value);
+                _walletTails.Remove(currencyId);
+                _pendingEarnNotices.Remove(currencyId);
+                if (saved.ReceiptIds != null) _receiptIds[currencyId] = saved.ReceiptIds; else _receiptIds.Remove(currencyId);
+                BigDouble after;
+                if (hasBig || saved.HasBig)
+                {
+                    after = saved.HasBig ? saved.Big : new BigDouble(saved.Long);
+                    after = IsFiniteNonnegative(after) ? Normalize(after) : BigDouble.Zero;
+                    if (hasBig) bigBalance.SetByService(after);
+                    else
+                    {
+                        longBalance.SetByService(ProjectLong(after));
+                        CreateBigBalanceLocked(currencyId, saved); // an imported BigDouble record promotes the currency, as a first touch would
+                    }
+                }
+                else
+                {
+                    longBalance.SetByService(Math.Max(0, saved.Long));
+                    after = new BigDouble(longBalance.Value);
+                }
+                if (before != after) discarded = $"{before} -> {after}";
+            }
+            if (discarded != null)
+                NexusLog.WarnAlways($"[Economy] An import replaced the loaded '{currencyId}' ({discarded}); an unsaved change of it was discarded.");
+        }
+
         public override void Dispose()
         {
             lock (_balanceLock)
@@ -1014,6 +1101,11 @@ namespace Nexus.Core.Services
             catch (Exception ex) { NexusLog.WarnAlways($"[Economy] Final persist failed on dispose: {ex.Message}"); }
             finally
             {
+                lock (_subscribeLock)
+                {
+                    if (_subscribedStore != null) _subscribedStore.KeyImported -= OnKeyImported;
+                    _subscribedStore = null;
+                }
                 lock (_balanceLock)
                 {
                     _disposed = true;

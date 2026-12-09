@@ -84,6 +84,13 @@ namespace Nexus.Core.Services
         /// keeps working; answer false only for a store whose <see cref="TrySave"/> can never succeed.
         /// </summary>
         bool CanConfirmSaves => true;
+
+        /// <summary>
+        /// Raised once per key after a successful import replaced it (issue #505): <c>EncryptedStorageService.ImportEncryptedSaveData</c>
+        /// raises it after its locks are released. A live service that caches the key (the economy) re-reads it instead of
+        /// writing its RAM value over the import. A custom store needs no member: the default never raises it.
+        /// </summary>
+        event System.Action<string> KeyImported { add { } remove { } }
     }
 
     /// <summary>Opt-in confirmation for consumers whose throwing callback retains a delivery receipt.</summary>

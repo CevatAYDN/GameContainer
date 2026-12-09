@@ -25,6 +25,13 @@ namespace NexusBench
             Check(nameof(tests.EconomyStoreOverride_UnreadableBalancePreservesBothStores_AndRetriesAfterImport), tests.EconomyStoreOverride_UnreadableBalancePreservesBothStores_AndRetriesAfterImport);
             Check(nameof(tests.SlowFirstTouch_DoesNotHoldTheBalanceLock), tests.SlowFirstTouch_DoesNotHoldTheBalanceLock);
             Check(nameof(tests.RecoveredConcurrentMutations_AndReentrantSubscribers_PreserveBalances), tests.RecoveredConcurrentMutations_AndReentrantSubscribers_PreserveBalances);
+            Check(nameof(tests.Import_OfALoadedCurrency_ReplacesItsBalanceAndReceipts), tests.Import_OfALoadedCurrency_ReplacesItsBalanceAndReceipts);
+            Check(nameof(tests.Import_WithAPendingThrottledPersist_TheFlushKeepsTheImport), tests.Import_WithAPendingThrottledPersist_TheFlushKeepsTheImport);
+            Check(nameof(tests.Import_WhileAnotherThreadEarns_DoesNotDeadlock), tests.Import_WhileAnotherThreadEarns_DoesNotDeadlock);
+            Check(nameof(tests.ACustomStoreWithoutTheEvent_StillWorks), tests.ACustomStoreWithoutTheEvent_StillWorks);
+            Check(nameof(tests.Import_OfAnUndecodableWallet_BehavesAsAFreshServiceOnTheSameStore), tests.Import_OfAnUndecodableWallet_BehavesAsAFreshServiceOnTheSameStore);
+            Check(nameof(tests.Import_OfAPrefetchedButNotLoadedCurrency_IsReadAtTheFirstTouch), tests.Import_OfAPrefetchedButNotLoadedCurrency_IsReadAtTheFirstTouch);
+            Check(nameof(tests.Import_ThroughEachKeyForm_ReplacesTheLoadedBalance), tests.Import_ThroughEachKeyForm_ReplacesTheLoadedBalance);
             return failures;
 
             void Check(string name, Action test)

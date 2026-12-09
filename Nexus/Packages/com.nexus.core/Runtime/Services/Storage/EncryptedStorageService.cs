@@ -992,6 +992,8 @@ namespace Nexus.Core.Services
             return null;
         }
 
+        public event Action<string> KeyImported;
+
         public bool ImportEncryptedSaveData(string key, string base64Data) => ImportEncryptedSaveData(key, base64Data, out _);
 
         /// <summary>
@@ -1070,7 +1072,21 @@ namespace Nexus.Core.Services
             }
             if (refused != null) return ImportRefused(key, refused, out failure);
             failure = null;
+            RaiseKeyImported(key);
             return true;
+        }
+
+        // After every lock is released: a subscriber (the economy) takes its own lock and then reads this store. One that throws
+        // is logged and does not fail an import that already wrote.
+        private void RaiseKeyImported(string key)
+        {
+            var handlers = KeyImported;
+            if (handlers == null) return;
+            foreach (Action<string> handler in handlers.GetInvocationList())
+            {
+                try { handler(key); }
+                catch (Exception ex) { NexusLog.WarnAlways($"[EncryptedStorage] A KeyImported subscriber threw for key '{key}': {ex.GetType().Name}: {ex.Message}"); }
+            }
         }
 
         // Test seam (#455): runs after an import's file write, before its final version check, so a harness can land a newer write in that window.

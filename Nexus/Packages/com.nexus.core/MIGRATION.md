@@ -68,7 +68,11 @@ again on the same service; no fallback zero was cached. `EncryptedStorageService
 caches corrupt/decryption failures as unreadable, so restore those through a
 successful `ImportEncryptedSaveData(key, validPayload)`, or reopen the store
 after restoring the files, before retrying. The valid payload must belong to
-that key and storage seed. Do not rewrite the corruption just to clear the
+that key and storage seed. A successful import also reaches a currency the live economy has already loaded: the store raises
+`IPlayerPrefsService.KeyImported` (a custom store needs no member), and the economy re-reads that currency in place, replacing its
+balance and receipts, so its observable subscribers stay attached; an unsaved change of that currency is discarded with a warning,
+and a pending throttled flush no longer writes the old balance over the import. An imported wallet the economy cannot decode
+drops the loaded currency, so it refuses every touch as a fresh service would until a valid import (its old observables go quiet). Do not rewrite the corruption just to clear the
 unreadable state. Normal absent currencies still start at zero, and existing
 healthy cached balances remain usable; this is not a continuous disk-health
 monitor or a transaction across currencies.

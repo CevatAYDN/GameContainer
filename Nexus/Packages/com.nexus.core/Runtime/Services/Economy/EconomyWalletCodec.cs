@@ -11,7 +11,8 @@ namespace Nexus.Core.Services
     internal static class EconomyWalletCodec
     {
         private static readonly Encoding StrictUtf8 = new UTF8Encoding(false, true);
-        internal static string Key(string currencyId) => "NT_EcoWallet_" + currencyId;
+        internal const string KeyPrefix = "NT_EcoWallet_";
+        internal static string Key(string currencyId) => KeyPrefix + currencyId;
         internal static void ValidateReceiptId(string receiptId) => StrictUtf8.GetByteCount(receiptId);
 
         internal static string Encode(long balance, BigDouble bigBalance, bool isBig, HashSet<string> receipts)

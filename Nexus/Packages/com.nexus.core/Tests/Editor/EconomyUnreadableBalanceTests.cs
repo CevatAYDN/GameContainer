@@ -541,6 +541,175 @@ namespace Nexus.Editor.Tests
             throttler.OnDispose();
         }
 
+        private const string WalletKey = "NT_EcoWallet_coin";
+
+#if UNITY_EDITOR
+        [Test]
+#endif
+        public void Import_OfALoadedCurrency_ReplacesItsBalanceAndReceipts()
+        {
+            using var files = new Files();
+            var store = files.Open();
+            var economy = files.Economy(store);
+            Require(economy.EarnOnce("coin", 100, "r1"), "fixture earning must apply");
+            string payload = store.ExportEncryptedSaveData(WalletKey);
+            Require(payload != null, "fixture needs the wallet export");
+            Require(economy.EarnOnce("coin", 50, "r2"), "second fixture earning must apply");
+            var observed = economy.GetObservableBalance("coin");
+            long last = -1;
+            observed.OnChanged((_, value) => last = value);
+            Require(store.ImportEncryptedSaveData(WalletKey, payload), "the import must succeed");
+            Require(economy.GetBalance("coin") == 100 && ReferenceEquals(observed, economy.GetObservableBalance("coin")) && last == 100,
+                $"the loaded balance must take the import in the same observable: balance={economy.GetBalance("coin")}, notified={last}");
+            Require(!economy.EarnOnce("coin", 100, "r1"), "the imported receipt must still be known");
+            Require(economy.EarnOnce("coin", 50, "r2") && economy.GetBalance("coin") == 150,
+                "a receipt the import does not hold must pay again: receipts are replaced, not merged");
+        }
+
+#if UNITY_EDITOR
+        [Test]
+#endif
+        public void Import_WithAPendingThrottledPersist_TheFlushKeepsTheImport()
+        {
+            using var files = new Files();
+            var seed = Seed(files, false);
+            var throttler = new SaveThrottler { TimeProvider = new Clock() };
+            throttler.ForceSave("economy", () => { });
+            var store = files.Open();
+            var economy = files.Economy(store, throttler);
+            Require(economy.GetBalance("coin") == 1000, "fixture balance");
+            string payload = store.ExportEncryptedSaveData(LongKey);
+            economy.Earn("coin", 5); // deferred: the store still holds 1000
+            Require(store.ImportEncryptedSaveData(LongKey, payload), "the import must succeed");
+            throttler.Flush();
+            long durable = files.Open().GetLong(LongKey, -1);
+            throttler.OnDispose();
+            Require(durable == 1000 && economy.GetBalance("coin") == 1000,
+                $"the flush must not write the old RAM balance over the import: durable={durable}, ram={economy.GetBalance("coin")}");
+        }
+
+#if UNITY_EDITOR
+        [Test]
+#endif
+        public void Import_WhileAnotherThreadEarns_DoesNotDeadlock()
+        {
+            using var files = new Files();
+            Seed(files, false);
+            var store = files.Open();
+            var economy = files.Economy(store);
+            economy.GetBalance("coin");
+            string payload = store.ExportEncryptedSaveData(LongKey);
+            var earner = Task.Run(() => { for (int i = 0; i < 300; i++) economy.Earn("coin", 1); });
+            var importer = Task.Run(() => { for (int i = 0; i < 30; i++) store.ImportEncryptedSaveData(LongKey, payload); });
+            Require(Task.WaitAll(new[] { earner, importer }, 30000), "an import racing an Earn must not deadlock");
+        }
+
+#if UNITY_EDITOR
+        [Test]
+#endif
+        public void ACustomStoreWithoutTheEvent_StillWorks()
+        {
+            IPlayerPrefsService custom = new TypedStore();
+            Action<string> handler = _ => { };
+            custom.KeyImported += handler;
+            custom.KeyImported -= handler;
+            var economy = new EconomyService { PlayerPrefsService = custom };
+            economy.Earn("coin", 7);
+            Require(economy.GetBalance("coin") == 7 && custom.GetLong(LongKey) == 7, "an economy over a store without the event must work as before");
+            economy.Dispose();
+        }
+
+#if UNITY_EDITOR
+        [Test]
+#endif
+        public void Import_OfAnUndecodableWallet_BehavesAsAFreshServiceOnTheSameStore()
+        {
+            using var files = new Files();
+            var store = files.Open();
+            var first = files.Economy(store);
+            Require(first.EarnOnce("coin", 100, "r1"), "fixture earning must apply");
+            string valid = store.ExportEncryptedSaveData(WalletKey);
+            first.Dispose();
+            var live = files.Economy(store);
+            Require(live.GetBalance("coin") == 100, "fixture balance");
+            store.SetString(WalletKey, "not-a-wallet");
+            store.SaveOrThrow();
+            string garbage = store.ExportEncryptedSaveData(WalletKey);
+            Require(store.ImportEncryptedSaveData(WalletKey, garbage), "the import itself must succeed");
+            string liveOutcome = Probe(live);
+            string freshOutcome = Probe(files.Economy(store));
+            Require(liveOutcome == freshOutcome, $"restart equivalence: live=[{liveOutcome}] fresh=[{freshOutcome}]");
+            Require(liveOutcome.Contains("IOException"), $"an undecodable wallet must refuse, as a first touch does: [{liveOutcome}]");
+            Require(store.GetString(WalletKey) == "not-a-wallet", "RAM must not be written over the import");
+            Require(store.ImportEncryptedSaveData(WalletKey, valid), "a valid import must be accepted");
+            live.Earn("coin", 5);
+            Require(live.GetBalance("coin") == 105 && files.Economy(store).GetBalance("coin") == 105,
+                "after a valid import the currency works and persists again");
+        }
+
+        private static string Probe(EconomyService economy)
+        {
+            string Run(Func<object> action)
+            {
+                try { return Convert.ToString(action()); }
+                catch (Exception ex) { return ex.GetType().Name; }
+            }
+            return string.Join("|",
+                Run(() => { economy.Earn("coin", 5); return "ok"; }),
+                Run(() => economy.Spend("coin", 1)),
+                Run(() => economy.EarnOnce("coin", 5, "r9")),
+                Run(() => economy.CanAfford("coin", 1)),
+                Run(() => economy.TryGetBalance("coin", out _)));
+        }
+
+#if UNITY_EDITOR
+        [Test]
+#endif
+        public void Import_OfAPrefetchedButNotLoadedCurrency_IsReadAtTheFirstTouch()
+        {
+            using var files = new Files();
+            Seed(files, false);
+            var store = files.Open();
+            var economy = files.Economy(store);
+            typeof(EconomyService).GetMethod("PrefetchSaved", BindingFlags.Instance | BindingFlags.NonPublic).Invoke(economy, new object[] { "coin" });
+            store.SetLong(LongKey, 2000);
+            store.SaveOrThrow();
+            string payload = store.ExportEncryptedSaveData(LongKey);
+            store.SetLong(LongKey, 1000);
+            store.SaveOrThrow();
+            Require(store.ImportEncryptedSaveData(LongKey, payload), "the import must succeed");
+            Require(economy.GetBalance("coin") == 2000, "the first touch must read the import, not the earlier prefetch");
+        }
+
+#if UNITY_EDITOR
+        [Test]
+#endif
+        public void Import_ThroughEachKeyForm_ReplacesTheLoadedBalance()
+        {
+            using (var files = new Files())
+            {
+                Seed(files, false);
+                var store = files.Open();
+                var economy = files.Economy(store);
+                Require(economy.GetBalance("coin") == 1000, "long fixture");
+                string payload = store.ExportEncryptedSaveData(LongKey);
+                economy.Earn("coin", 5);
+                Require(store.ImportEncryptedSaveData(LongKey, payload) && economy.GetBalance("coin") == 1000, "the legacy long key must replace the loaded balance");
+            }
+            using (var files = new Files())
+            {
+                Seed(files, true);
+                var store = files.Open();
+                var economy = files.Economy(store);
+                Require(economy.GetBigBalance("coin") == new BigDouble(1000.5), "big fixture");
+                string payload = store.ExportEncryptedSaveData(BigKey);
+                economy.EarnBig("coin", new BigDouble(10));
+                Require(store.ImportEncryptedSaveData(BigKey, payload) && economy.GetBigBalance("coin") == new BigDouble(1000.5),
+                    "the big key must replace the loaded balance");
+            }
+            // the wallet key form is Import_OfALoadedCurrency_ReplacesItsBalanceAndReceipts
+        }
+
         private static EncryptedStorageService Seed(Files files, bool big)
         {
             var writer = files.Open();
