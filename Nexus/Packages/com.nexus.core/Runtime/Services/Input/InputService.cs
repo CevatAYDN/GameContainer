@@ -159,7 +159,10 @@ namespace Nexus.Core.Services
         private enum ButtonQuery { Pressed, Down, Up }
 
         // The legacy path logs its first failure; this path swallowed every one, so a broken Input System setup read as "no input".
-        private static bool s_inputSystemFailureReported;
+        internal static bool s_inputSystemFailureReported;
+
+        // with domain reload off the flag outlived the play session that warned (#484)
+        static InputService() => NexusStaticState.Register("InputService.FailureReported", () => s_inputSystemFailureReported = false);
 
         private static void ReportInputSystemFailure(Exception ex)
         {

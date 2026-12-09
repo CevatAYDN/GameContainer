@@ -264,6 +264,30 @@ namespace NexusBench
             finally { NexusBuild.OverrideForTests(null); }
         }
 
+        // Issue #477: Logger resolved outside any lock and published with a CAS that can land after an invalidation, so a logger
+        // resolved from a context that left the registry mid-resolve stayed cached. The factory below unregisters its own context
+        // while it is resolved; the next read must see the fallback, not the logger the removed context built.
+        private static void Logger_ResolvedDuringAnInvalidationIsNotCached()
+        {
+            NexusRuntime.Reset();
+            bool ok;
+            try
+            {
+                var ctx = NexusTestHarness.CreateContext();
+                var stale = new SvcLoggerRecorder();
+                ctx.Context.Container.BindFactory<Nexus.Core.Services.ILoggerService>(() =>
+                {
+                    NexusRuntime.UnregisterContext(ctx.Context);
+                    return stale;
+                });
+                NexusRuntime.Logger.LogError("first read");
+                ok = !ReferenceEquals(NexusRuntime.Logger, stale);
+            }
+            finally { NexusRuntime.Reset(); }
+            Report(nameof(Logger_ResolvedDuringAnInvalidationIsNotCached), ok,
+                ok ? "the logger resolved while its context left the registry was not cached" : "the second read returned the logger resolved before the invalidation");
+        }
+
         private static void Setup()
         {
             _counter = new TestCounter();
@@ -705,6 +729,7 @@ namespace NexusBench
             Run("ReleasePlayer_MonitorsStayOffUntilTheGameTurnsThemOn", ReleasePlayer_MonitorsStayOffUntilTheGameTurnsThemOn);
             Run("DevelopmentBuild_DefaultsAndDiagnostics_FollowTheBuild", DevelopmentBuild_DefaultsAndDiagnostics_FollowTheBuild);
             Run("FallbackLogger_ResetLetsItFollowTheBuildAgain", FallbackLogger_ResetLetsItFollowTheBuildAgain);
+            Run("Logger_ResolvedDuringAnInvalidationIsNotCached", Logger_ResolvedDuringAnInvalidationIsNotCached);
             Run("SuppressUnheardSignalHints_RepeatedFiresKeepOtherDiagnostics", SuppressUnheardSignalHints_RepeatedFiresKeepOtherDiagnostics);
             Run("SuppressUnheardSignalHints_DoesNotAffectParentChildOrSibling", SuppressUnheardSignalHints_DoesNotAffectParentChildOrSibling);
             Run("SuppressUnheardSignalHints_SubscribersAndCommandsStillExecute", SuppressUnheardSignalHints_SubscribersAndCommandsStillExecute);

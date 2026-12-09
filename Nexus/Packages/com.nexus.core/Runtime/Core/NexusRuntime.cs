@@ -224,14 +224,25 @@ namespace Nexus.Core
                 var cached = System.Threading.Volatile.Read(ref s_cachedLogger);
                 if (cached != null) return cached;
 
+                // An invalidation that lands while this resolve runs bumps the generation; the publish is then undone, so a logger
+                // resolved before the invalidation cannot outlive it (#477).
+                int generation = System.Threading.Volatile.Read(ref s_loggerGeneration);
                 var resolved = CurrentContext?.TryResolve<Services.ILoggerService>();
                 if (resolved == null) return s_fallbackLogger;
                 System.Threading.Interlocked.CompareExchange(ref s_cachedLogger, resolved, null);
+                if (System.Threading.Volatile.Read(ref s_loggerGeneration) != generation)
+                    System.Threading.Interlocked.CompareExchange(ref s_cachedLogger, null, resolved);
                 return resolved;
             }
         }
 
         private static Services.ILoggerService s_cachedLogger;
+        private static int s_loggerGeneration;
+        private static void InvalidateLoggerCache()
+        {
+            System.Threading.Interlocked.Increment(ref s_loggerGeneration);
+            System.Threading.Volatile.Write(ref s_cachedLogger, null);
+        }
         private static readonly FallbackLogger s_fallbackLogger = new FallbackLogger();
 
         private sealed class FallbackLogger : Services.ILoggerService
@@ -436,7 +447,7 @@ namespace Nexus.Core
                 s_activeContextsReadOnlyView = new ReadOnlyCollection<IContext>(s_activeContextsReadOnlyCache);
                 s_activeContextsCacheDirty = false;
                 s_activeContextCount = 0;
-                System.Threading.Volatile.Write(ref s_cachedLogger, null);
+                InvalidateLoggerCache();
                 s_fallbackLogger.FollowBuildAgain();
             }
 
@@ -722,7 +733,7 @@ namespace Nexus.Core
                     s_activeContextsCacheDirty = true;
                     added = true;
                     // Invalidate logger cache — a new context may provide a logger
-                    System.Threading.Volatile.Write(ref s_cachedLogger, null);
+                    InvalidateLoggerCache();
                 }
             }
             if (added)
@@ -773,7 +784,7 @@ namespace Nexus.Core
                     s_activeContextsCacheDirty = false;
                     removed = true;
                     // Invalidate logger cache — removed context may have been providing the logger
-                    System.Threading.Volatile.Write(ref s_cachedLogger, null);
+                    InvalidateLoggerCache();
                 }
             }
             if (removed)

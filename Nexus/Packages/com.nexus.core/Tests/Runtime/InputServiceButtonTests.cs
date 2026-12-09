@@ -58,6 +58,15 @@ namespace Nexus.Tests
             }
         }
 
+        // The failure warning is once per run: with domain reload off, a broken Input System setup warned only in the first Play.
+        [Test]
+        public void Reset_lets_the_next_run_report_an_Input_System_failure_again()
+        {
+            InputService.s_inputSystemFailureReported = true;
+            Nexus.Core.NexusRuntime.Reset();
+            Assert.That(InputService.s_inputSystemFailureReported, Is.False);
+        }
+
         private class Stick : IInputProvider
         {
             public Vector2 GetMoveInput() => Vector2.right;
