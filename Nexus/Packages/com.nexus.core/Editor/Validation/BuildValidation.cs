@@ -262,6 +262,9 @@ namespace Nexus.Editor
                 // 8. Warn about stub services that should be replaced before release
                 ValidateNoStubServices(ref errorCount, ref warningCount);
 
+                // 8b. Google Play's target API requirement
+                ValidateAndroidTargetSdk(ref warningCount);
+
                 // 9. The project's own rules
                 RunProjectRules(ref errorCount, ref warningCount);
             }
@@ -878,6 +881,21 @@ namespace Nexus.Editor
                     warningCount++;
                 }
             }
+        }
+
+        /// <summary>The warning for an explicit Android target API below 36 (Google Play requires 36 for new apps and updates since 2026-08-31); null for Automatic (0) or 36+.</summary>
+        internal static string AndroidTargetSdkWarning(int targetSdk)
+            => targetSdk > 0 && targetSdk < 36
+                ? $"[Nexus Warning] Android target API {targetSdk} is below 36: Google Play has required target API 36 for new apps and updates since 2026-08-31. Set Player Settings > Android > Target API Level to Automatic or 36 (https://support.google.com/googleplay/android-developer/answer/11926878)."
+                : null;
+
+        private static void ValidateAndroidTargetSdk(ref int warningCount)
+        {
+            if (EditorUserBuildSettings.activeBuildTarget != BuildTarget.Android) return;
+            string warning = AndroidTargetSdkWarning((int)PlayerSettings.Android.targetSdkVersion);
+            if (warning == null) return;
+            Debug.LogWarning(warning, "AndroidTargetSdk");
+            warningCount++;
         }
 
         /// <summary>
