@@ -120,6 +120,26 @@ namespace Nexus.Firebase.Tests
             Assert.IsInstanceOf<GameConsent>(test.Context.Resolve<IAnalyticsConsent>(), "a player reads the game's consent, never a mock");
         }
 
+        // Issue #458: an analytics-only game got an error at every start for Crashlytics and Remote Config, left out on purpose
+        [Test]
+        public void AServiceTheGameDoesNotAskFor_IsNotBound_AndLogsNothing()
+        {
+            LogAssert.Expect(LogType.Error, new Regex(@"^\[Firebase\] com\.google\.firebase\.analytics is not installed as a package"));
+            using var test = NexusTestHarness.CreateContext(builder => FirebaseBindings.Bind<GameConsent>(builder, player: true, withSdks: false, services: FirebaseServices.Analytics), autoInitialize: true);
+
+            Assert.IsInstanceOf<UnavailableAnalyticsService>(test.Context.Resolve<IAnalyticsService>(), "a requested service whose package is missing still says so");
+            Assert.IsInstanceOf<GameConsent>(test.Context.Resolve<IAnalyticsConsent>());
+            Assert.IsNull(test.Context.TryResolve<ICrashReporter>());
+            Assert.IsNull(test.Context.TryResolve<IRemoteConfigService>());
+            LogAssert.NoUnexpectedReceived();
+        }
+
+        [Test]
+        public void ExtrasWithoutAnalytics_AreRefused()
+        {
+            Assert.Throws<ArgumentException>(() => FirebaseBindings.Bind<GameConsent>(new ContextBuilder(new NexusDI(), null), FirebaseServices.RemoteConfig, new MockAnalyticsService()));
+        }
+
         // Issue #171: Firebase installed from Google's .unitypackage (Assets/Firebase) has no package define, so the build bound mocks and wrote no collection flag
         [Test]
         public void AFirebaseSdkOutsideUpm_FailsTheBuild_WhileAnInstalledPackageGetsItsFlag()

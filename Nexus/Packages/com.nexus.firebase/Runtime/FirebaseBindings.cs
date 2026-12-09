@@ -16,6 +16,16 @@ using Nexus.Firebase.Sdk;
 
 namespace Nexus.Firebase
 {
+    /// <summary>The Firebase services a game binds with <see cref="FirebaseBindings"/> (issue #458).</summary>
+    [Flags]
+    public enum FirebaseServices
+    {
+        Analytics = 1,
+        Crashlytics = 2,
+        RemoteConfig = 4,
+        All = Analytics | Crashlytics | RemoteConfig,
+    }
+
     /// <summary>
     /// Binds <see cref="IAnalyticsService"/>, <see cref="IRemoteConfigService"/> and <see cref="ICrashReporter"/> in one call
     /// (issue #78). A player gets the Firebase service of each SDK package the project has, and for one it lacks a service that
@@ -46,13 +56,28 @@ namespace Nexus.Firebase
         public static void Bind<TConsent>(IContextBuilder builder, params IAnalyticsService[] alsoSendTo) where TConsent : class, IAnalyticsConsent, INexusService
             => Bind<TConsent>(builder, player: !Application.isEditor, withSdks: true, alsoSendTo);
 
+        /// <summary>
+        /// As <see cref="Bind{TConsent}(IContextBuilder, IAnalyticsService[])"/> for the <paramref name="services"/> the game uses only
+        /// (issue #458): a service it leaves out is not bound at all, and its missing package logs nothing. A requested service whose
+        /// package is missing still binds the service that does nothing and logs its error. The consent reader is bound in every case.
+        /// </summary>
+        /// <exception cref="ArgumentException">No known service is named, or extras are passed without <see cref="FirebaseServices.Analytics"/>.</exception>
+        public static void Bind<TConsent>(IContextBuilder builder, FirebaseServices services, params IAnalyticsService[] alsoSendTo)
+            where TConsent : class, IAnalyticsConsent, INexusService
+            => Bind<TConsent>(builder, player: !Application.isEditor, withSdks: true, alsoSendTo, services);
+
         // withSdks false takes the path of a player that lacks every SDK package, in a project that has them too (tests).
-        internal static void Bind<TConsent>(IContextBuilder builder, bool player, bool withSdks, IAnalyticsService[] alsoSendTo = null)
+        internal static void Bind<TConsent>(IContextBuilder builder, bool player, bool withSdks, IAnalyticsService[] alsoSendTo = null,
+            FirebaseServices services = FirebaseServices.All)
             where TConsent : class, IAnalyticsConsent, INexusService
         {
-            BindAnalytics(builder, player, withSdks, alsoSendTo);
-            BindCrashReporter(builder, player, withSdks);
-            BindRemoteConfig(builder, player, withSdks);
+            if ((services & FirebaseServices.All) == 0)
+                throw new ArgumentException("[Firebase] Name at least one of Analytics, Crashlytics and RemoteConfig.", nameof(services));
+            if ((services & FirebaseServices.Analytics) == 0 && alsoSendTo != null && alsoSendTo.Length > 0)
+                throw new ArgumentException("[Firebase] Analytics extras need FirebaseServices.Analytics.", nameof(alsoSendTo));
+            if ((services & FirebaseServices.Analytics) != 0) BindAnalytics(builder, player, withSdks, alsoSendTo);
+            if ((services & FirebaseServices.Crashlytics) != 0) BindCrashReporter(builder, player, withSdks);
+            if ((services & FirebaseServices.RemoteConfig) != 0) BindRemoteConfig(builder, player, withSdks);
 
             if (player)
             {
