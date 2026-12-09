@@ -46,7 +46,8 @@ configuration alike. The kill switch and the ad-free entitlement are not violati
 `NotReady` before the guard runs, and hide a banner on screen. The kill switch stops every format, and
 turning it off, or removing the remote configuration, loads them again; the
 ad-free entitlement removes interstitials and banners and keeps rewarded ads, which the player asks
-for (#195). `AdController.SetSuppressed(true)` (used by Capture Mode, #428) also answers `NotReady` without a violation, stops loads and shows of every format and hides a banner; it is separate from the remote kill switch, ads load again only when both are off. The policies behind each rule, with the pages they were read from, are in the register.
+for (#195). While it covers the player no interstitial is loaded (rewarded keeps loading); when it ends, a refund for one,
+loading starts at once. `AdController.SetSuppressed(true)` (used by Capture Mode, #428) also answers `NotReady` without a violation, stops loads and shows of every format and hides a banner; it is separate from the remote kill switch, ads load again only when both are off. The policies behind each rule, with the pages they were read from, are in the register.
 
 | Rule | Blocks |
 |---|---|
@@ -257,15 +258,16 @@ always in a release player, each ad failure is logged as a `[Nexus Ads]` warning
 failed start (once until the SDK starts, then one `Initialized` line), a consent flow or an SDK start
 still unanswered after 30 s (`Unanswered`, once each; the wait goes on: no elapsed time starts ads, and Google's flow answers as soon as its status update allows ad requests, so a form that never returns holds ads only where consent is still needed, #432), every failed show (the AdMob
 and LevelPlay providers write the SDK's reason on the line before), a subscriber or telemetry sink
-that threw while a show was answered or readiness changed (`HandlerFailed`, once per step and
+that threw while a show was answered, readiness changed, a policy violation was raised, an ad opened or revenue arrived (`HandlerFailed`, once per step and
 exception; issue #176), every turn of the kill switch on or off (`KillSwitch on` / `off`, issue #234;
 a configuration that changes what runs), every turn of suppression on or off and every request it refused (`Suppressed`, #428), every unreadable reward row moved aside (`RewardQuarantined`,
-#415), and in a release build the policy block above. Successes are not logged.
+#415), every reward kept after its show ended without `Rewarded` (a `Rewarded` row saying it was retained as pending), and in a release build the policy block above. Successes are not logged.
 `InitFailed`, `ConsentRefused`, `Unanswered`, `HandlerFailed`, `Initialized` and `RewardQuarantined`
 are telemetry events too. A show's result reaches the game exactly once whatever a subscriber, a sink or the reload
 throws; an SDK load that throws is a failed load, retried with the back-off. A loaded ad the
 provider no longer has (AdMob drops one after an hour, or at a consent change) is seen at the next
-readiness check and reloads, with an `Expired` telemetry event (issue #175). A paid reward is written to the store before the game hears of
+readiness check and reloads, with an `Expired` telemetry event (issue #175). A paid reward is written to the store when the SDK reports it earned,
+or at the answer when no earlier report came (one receipt per show), so a process that dies between the two keeps it, and always before the game hears of
 it (`PendingReward`, read from `PlayerPrefs` and so available before the ads start); `AdRewardedButton`
 acknowledges it after its listeners ran, the bridge's `IAdService` once the game's callback returned,
 and a game that saves asynchronously acknowledges it itself. Unacknowledged receipts are appended

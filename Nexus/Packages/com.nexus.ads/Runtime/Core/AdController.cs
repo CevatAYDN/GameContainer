@@ -243,14 +243,21 @@ namespace Nexus.Ads
             slot.State = SlotState.Showing;
             _fullScreenOpen = true;
             _lastPlacement[format] = placement;
-            bool answered = false, earned = false, rewardRecorded = false;
+            bool answered = false, earned = false, rewardRecorded = false, kept = false;
+            RewardReceipt? receipt = null;
+            // The receipt is written once per show: at the SDK's earned report, or at the answer when none came before it.
+            void WriteRewardReceipt()
+            {
+                rewardRecorded = true;
+                Isolated(() => WriteReceipt(format, placement, context, out receipt), format, placement, "writing the reward receipt");
+            }
             void KeepEarnedReward()
             {
-                if (_disposed || !earned || rewardRecorded) return;
-                rewardRecorded = true;
-                Isolated(() => WriteReceipt(format, placement, context, out _), format, placement, "writing the reward receipt");
+                if (_disposed || !earned || kept) return;
+                kept = true;
+                if (!rewardRecorded) WriteRewardReceipt();
                 Isolated(() => _telemetry.Record(new AdEvent(AdEventKind.Rewarded, format, placement,
-                    "earned reward retained after the show ended without Rewarded: kept as the pending reward")),
+                    RewardRetainedDetail)),
                     format, placement, "the telemetry sink");
             }
             void RewardEarned()
@@ -258,6 +265,7 @@ namespace Nexus.Ads
                 if (_disposed) return;
                 earned = true;
                 if (answered) KeepEarnedReward();
+                else if (!rewardRecorded) WriteRewardReceipt(); // a kill or a dispose before the answer keeps the reward the SDK already granted
             }
             void Answer(AdResult result, string detail)
             {
@@ -276,11 +284,10 @@ namespace Nexus.Ads
                 slot.State = SlotState.Idle;
                 // Each step is isolated, so the game's result arrives exactly once whatever a subscriber or sink throws (issue #176).
                 // The receipt is durable before the game hears of the reward: a kill in between keeps it.
-                RewardReceipt? receipt = null;
                 if (result == AdResult.Rewarded)
                 {
-                    earned = rewardRecorded = true;
-                    Isolated(() => WriteReceipt(format, placement, context, out receipt), format, placement, "writing the reward receipt");
+                    earned = kept = true;
+                    if (!rewardRecorded) WriteRewardReceipt();
                 }
                 else KeepEarnedReward();
                 // an ad that opened was on screen even when it ends as failed (its close lost): it counts for the gaps and caps
@@ -290,7 +297,7 @@ namespace Nexus.Ads
                 Isolated(() => AdClosed?.Invoke(format, result), format, placement, "an AdClosed subscriber");
                 Preload(format);
                 RaiseReadyChanged();
-                DeliverResult(onResult, result, receipt);
+                DeliverResult(onResult, result, result == AdResult.Rewarded ? receipt : null); // an earned reward behind Closed or Failed is the pending reward, not this delivery
             }
             _expireOpenShow = detail => Answer(AdResult.Failed, detail);
             _openShowFormat = format;
@@ -311,6 +318,9 @@ namespace Nexus.Ads
                 throw;
             }
         }
+
+        /// <summary>The Rewarded row's detail for an earned reward kept after the show ended without Rewarded: the failure log writes it (#164).</summary>
+        internal const string RewardRetainedDetail = "earned reward retained after the show ended without Rewarded: kept as the pending reward";
 
         private void DeliverResult(Action<AdResult> callback, AdResult result, RewardReceipt? receipt = null)
         {
@@ -585,6 +595,7 @@ namespace Nexus.Ads
                 }
                 return;
             }
+            if (AdFreeCovers(format)) return; // an ad-free player's interstitials are not loaded; OnAdFreeChanged loads them when the entitlement ends
             var slot = _slots[format];
             if (slot.State == SlotState.Loading || slot.State == SlotState.Ready || slot.State == SlotState.Showing) return;
             if (!_visibility.Visible) { slot.State = SlotState.Retrying; return; } // picked up when the app returns
@@ -654,7 +665,7 @@ namespace Nexus.Ads
                 ArmShowDeadline(); // opened in the game's window: no window until the app leaves and returns
             }
             _telemetry.Record(new AdEvent(AdEventKind.Shown, format, PlacementOf(format)));
-            AdOpened?.Invoke(format);
+            Notify(AdOpened, format, format, PlacementOf(format), "an AdOpened subscriber");
         });
 
         private string PlacementOf(AdFormat format) => _lastPlacement.TryGetValue(format, out var placement) ? placement : "";
@@ -665,7 +676,7 @@ namespace Nexus.Ads
             if (string.IsNullOrEmpty(revenue.Placement))
                 revenue = new AdRevenue(revenue.Network, PlacementOf(revenue.Format), revenue.Format, revenue.Value, revenue.Currency, revenue.Precision);
             _telemetry.Record(new AdEvent(AdEventKind.Revenue, revenue.Format, revenue.Placement, revenue.Network + " " + revenue.Value + " " + revenue.Currency));
-            Revenue?.Invoke(revenue);
+            Notify(Revenue, revenue, revenue.Format, revenue.Placement, "a Revenue subscriber");
         });
 
         private void OnRemoteChanged() => OnMain(() =>
@@ -703,11 +714,14 @@ namespace Nexus.Ads
             return true;
         }
 
-        private void OnAdFreeChanged()
+        // the store raises Changed on its own thread, as the consent and remote ports do: the SDK calls and the subscribers run on the main one
+        private void OnAdFreeChanged() => OnMain(() =>
         {
+            if (_disposed) return;
             if (_adFree != null && _adFree.AdFree) _provider.HideBanner(); // a banner on screen goes once the player owns ad-free
+            else if (State == Phase.Running && !Blocked) foreach (var format in _slots.Keys) Preload(format); // a refund: loading starts
             RaiseReadyChanged();
-        }
+        });
 
         private void NotReady(AdPlacement placement, string why)
             => _telemetry.Record(new AdEvent(AdEventKind.NotReady, placement?.Format ?? AdFormat.Interstitial, placement?.Name ?? "", why));
@@ -715,7 +729,18 @@ namespace Nexus.Ads
         private void Raise(PolicyViolation violation)
         {
             _telemetry.Record(new AdEvent(AdEventKind.Violation, violation.Format, violation.Placement, violation.Rule + ": " + violation.Reason));
-            Violation?.Invoke(violation);
+            Notify(Violation, violation, violation.Format, violation.Placement, "a Violation subscriber");
+        }
+
+        // each subscriber on its own, as ReadyChanged: one that throws leaves the later ones told and the caller's flow (a show's result) intact
+        private void Notify<T>(Action<T> handlers, T argument, AdFormat format, string placement, string what)
+        {
+            if (handlers == null) return;
+            foreach (Delegate handler in handlers.GetInvocationList())
+            {
+                try { ((Action<T>)handler)(argument); }
+                catch (Exception ex) { RecordHandlerFailure(format, placement, what, ex); }
+            }
         }
 
         // each subscriber on its own: one that throws (a destroyed view's) leaves the later ones told (#236)

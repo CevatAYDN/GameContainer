@@ -128,7 +128,7 @@ namespace NexusBench
     }
 
     /// <summary>A provider that records calls and answers only when the test says so.</summary>
-    public sealed class AdsFakeProvider : IAdProvider
+    public class AdsFakeProvider : IAdProvider
     {
         public string Name { get; set; } = "fake";
         public readonly List<AdFormat> Loads = new();
@@ -296,6 +296,7 @@ namespace NexusBench
                 RunPacingWake();
                 RunWatchdog();
                 RunAnswerIsolation();
+                RunReviewFixes();
                 RunGate();
                 RunSimulator();
                 RunEngineFree();
@@ -1656,6 +1657,157 @@ namespace NexusBench
                 Check("AC57. AThrowingSdkStart_IsAFailedStart_RetriedWithTheBackOff",
                     threw == null && failedState && failed.Detail != null && failed.Detail.Contains("JNI init failed") && retried && rig.Controller.State == AdController.Phase.Running,
                     $"threw={threw ?? "-"} state after the throw={(failedState ? "InitFailed" : "not InitFailed")} InitFailed=[{failed}] retried={retried} state={rig.Controller.State}");
+            }
+        }
+
+        // ----- review fixes of 2026-12-09 (AD1..AD5)
+
+        /// <summary>A provider that reports the SDK's earned reward apart from the show's completion, as the LevelPlay and AdMob ones do.</summary>
+        private sealed class AdsEarningProvider : AdsFakeProvider, IRewardedShowProvider
+        {
+            public Action Earned;
+            void IRewardedShowProvider.ShowRewarded(string placement, Action<AdResult> onResult, Action onRewardEarned)
+            {
+                Earned = onRewardEarned;
+                Show(AdFormat.Rewarded, placement, onResult);
+            }
+        }
+
+        private static void RunReviewFixes()
+        {
+            // AD1: an ad-free player's interstitials are not loaded (rewarded keeps loading); a refund starts loading
+            {
+                var adFree = new AdsAdFree { AdFree = true };
+                using var rig = new AdsRig(adFree: adFree);
+                rig.Controller.Start();
+                rig.Provider.InitCallback(true);
+                bool before = rig.Provider.Loads.Contains(AdFormat.Interstitial);
+                bool rewardedLoads = rig.Provider.Loads.Contains(AdFormat.Rewarded);
+                adFree.AdFree = false;
+                bool after = rig.Provider.Loads.Contains(AdFormat.Interstitial);
+                Check("AC76. AdFree_LoadsNoInterstitial_AndTheEndOfTheEntitlementStartsLoading",
+                    !before && rewardedLoads && after, $"interstitial loaded while ad-free={before}, rewarded loaded={rewardedLoads}, interstitial loaded after the flip={after}");
+            }
+
+            // AD4: the receipt is written when the SDK reports the reward earned, not only when the show answers
+            {
+                var provider = new AdsEarningProvider();
+                using var rig = new AdsRig(provider: provider);
+                rig.Controller.Start();
+                provider.InitCallback(true);
+                provider.Fill(AdFormat.Rewarded);
+                rig.Controller.Show("shop_refill", null);
+                provider.Earned();
+                var written = rig.Controller.PendingReward;
+                using var restarted = rig.Restart(AdsRig.Config(), 0);
+                var survived = restarted.Controller.PendingReward;
+                Check("AC79. AnEarnedReward_IsDurable_BeforeTheShowAnswers",
+                    written.HasValue && survived.HasValue && survived.Value.Id == written.Value.Id,
+                    $"pending after earned={(written.HasValue ? written.Value.Id : "none")}, after a restart on the same store={(survived.HasValue ? survived.Value.Id : "none")}");
+            }
+            {
+                var provider = new AdsEarningProvider();
+                using var rig = new AdsRig(provider: provider);
+                rig.Controller.Start();
+                provider.InitCallback(true);
+                provider.Fill(AdFormat.Rewarded);
+                RewardReceipt? delivered = null;
+                int results = 0;
+                rig.Controller.Show("shop_refill", r => { results++; delivered = rig.Controller.DeliveringReward; });
+                provider.Earned();
+                provider.ShowCallback(AdResult.Rewarded);
+                var all = rig.Controller.PendingRewards;
+                Check("AC80. EarnedThenAnswered_IsOneReceipt_DeliveredOnce",
+                    results == 1 && all.Count == 1 && delivered.HasValue && delivered.Value.Id == all[0].Id && rig.Telemetry.Count(AdEventKind.RewardReplaced) == 0,
+                    $"results={results}, pending receipts={all.Count}, delivered id={(delivered.HasValue ? delivered.Value.Id : "none")}, pending id={(all.Count > 0 ? all[0].Id : "none")}");
+            }
+
+            // AD4: an earned reward whose show ends as Closed is the pending reward; the Closed callback does not carry it as a delivery
+            {
+                var provider = new AdsEarningProvider();
+                using var rig = new AdsRig(provider: provider);
+                rig.Controller.Start();
+                provider.InitCallback(true);
+                provider.Fill(AdFormat.Rewarded);
+                RewardReceipt? delivered = null;
+                AdResult? seen = null;
+                rig.Controller.Show("shop_refill", r => { seen = r; delivered = rig.Controller.DeliveringReward; });
+                provider.Earned();
+                provider.ShowCallback(AdResult.Closed);
+                Check("AC82. EarnedThenClosed_KeepsThePendingReward_AndDeliversNone",
+                    seen == AdResult.Closed && !delivered.HasValue && rig.Controller.PendingRewards.Count == 1,
+                    $"result={seen}, delivered={(delivered.HasValue ? delivered.Value.Id : "none")}, pending receipts={rig.Controller.PendingRewards.Count}");
+            }
+
+            // AD5: a reward that arrives after Closed is kept as pending and written in the release failure log (#164)
+            {
+                var provider = new AdsEarningProvider();
+                using var rig = new AdsRig(provider: provider);
+                rig.Controller.Start();
+                provider.InitCallback(true);
+                provider.Fill(AdFormat.Rewarded);
+                rig.Controller.Show("shop_refill", null);
+                provider.ShowCallback(AdResult.Closed);
+                provider.Earned();
+                var lines = new List<string>();
+                var log = new AdFailureLog(lines.Add, violations: false);
+                foreach (var e in rig.Telemetry.Events) log.Record(e);
+                Check("AC81. ARewardAfterClosed_IsKeptPending_AndWrittenInTheReleaseLog",
+                    rig.Controller.PendingReward.HasValue && lines.Count == 1 && lines[0].Contains("earned reward retained"),
+                    $"pending={rig.Controller.PendingReward.HasValue}, log lines={lines.Count} [{string.Join(" | ", lines)}]");
+            }
+
+            // AD3: the ad-free entitlement changes on the store's thread; the banner hide and ReadyChanged wait for the main thread like consent's
+            {
+                var adFree = new AdsAdFree();
+                var main = new AdsQueuedMainThread();
+                var clock = new AdsClock();
+                var provider = new AdsFakeProvider();
+                using var controller = new AdController(AdsRig.Config(), provider, clock, new AdsVisibility(), main,
+                    new AdsScheduler(clock), new AdsStore(), new AdsTelemetry(), null, adFree);
+                int changes = 0;
+                controller.ReadyChanged += () => changes++;
+                controller.Start();
+                provider.InitCallback(true);
+                provider.BannerShown = true;
+                int before = changes;
+                main.IsCurrent = false;
+                adFree.AdFree = true;
+                bool deferred = provider.BannerShown && changes == before;
+                main.Drain();
+                Check("AC78. AdFreeChange_OffTheMainThread_WaitsForTheMainThread",
+                    deferred && !provider.BannerShown && changes > before, $"before the drain: banner still shown={deferred}; after: banner shown={provider.BannerShown}, ReadyChanged raised={changes - before}");
+            }
+
+            // AD2: a throwing Violation, AdOpened or Revenue subscriber is isolated like AdClosed's: the result still arrives, later subscribers are told
+            {
+                using var rig = new AdsRig().Running();
+                rig.Controller.Violation += v => throw new InvalidOperationException("dead violation view");
+                int results = 0;
+                AdResult? last = null;
+                string threw = null;
+                try { rig.Controller.Show("typo", r => { results++; last = r; }); }
+                catch (Exception ex) { threw = ex.Message; }
+                var lines = new List<string>();
+                var log = new AdFailureLog(lines.Add, violations: false);
+                foreach (var e in rig.Telemetry.Events) if (e.Kind == AdEventKind.HandlerFailed) log.Record(e);
+                bool violationOk = results == 1 && last == AdResult.Blocked && threw == null && rig.Telemetry.Count(AdEventKind.HandlerFailed) == 1
+                    && lines.Count == 1 && lines[0].Contains("dead violation view");
+
+                int openedLater = 0, paidLater = 0;
+                rig.Controller.AdOpened += f => throw new InvalidOperationException("dead opened view");
+                rig.Controller.AdOpened += f => openedLater++;
+                rig.Controller.Revenue += r => throw new InvalidOperationException("dead revenue view");
+                rig.Controller.Revenue += r => paidLater++;
+                string openThrew = null;
+                try { rig.Controller.Show("shop_refill", null); }
+                catch (Exception ex) { openThrew = ex.Message; }
+                string payThrew = null;
+                try { rig.Provider.Pay(new AdRevenue("net", "shop_refill", AdFormat.Rewarded, 0.01, "USD", "estimated")); }
+                catch (Exception ex) { payThrew = ex.Message; }
+                Check("AC77. AThrowingViolationOpenedOrRevenueSubscriber_IsIsolated_AndTheResultStillArrives",
+                    violationOk && openThrew == null && payThrew == null && openedLater == 1 && paidLater == 1 && rig.Telemetry.Count(AdEventKind.HandlerFailed) == 3,
+                    $"Violation: results={results} last={last} threw={threw ?? "-"} log lines={lines.Count}; AdOpened: threw={openThrew ?? "-"} later heard={openedLater}; Revenue threw={payThrew ?? "-"} later heard={paidLater}; HandlerFailed={rig.Telemetry.Count(AdEventKind.HandlerFailed)}");
             }
         }
 

@@ -10,6 +10,16 @@ packages (`com.nexus.ads.levelplay`, the `Nexus.Ads.AdMob` and `Nexus.Ads.AdMob.
 ## [Unreleased]
 
 ### Fixed
+- **No interstitial is loaded while the ad-free entitlement covers the player** (issue #494). `AdController` kept loading them and only refused the show. Rewarded keeps loading, and loading starts when the entitlement ends (the owner's decision of 2026-12-09). Test: harness `AC76` (red before: interstitial loaded while ad-free).
+
+- **A throwing `Violation`, `AdOpened` or `Revenue` subscriber no longer stops the show's result** (issue #495). Each subscriber is called on its own and a failure is recorded as `HandlerFailed`, as `ReadyChanged` and `AdClosed` already were (#176). Test: harness `AC77` (red before: results=0, HandlerFailed=0).
+
+- **The ad-free entitlement change waits for the main thread** (issue #496). The store raises it on its own thread; the banner hide, the loads and `ReadyChanged` now run on the main thread, as consent and remote changes do. Test: harness `AC78`.
+
+- **A rewarded show's receipt is written when the SDK reports the reward earned** (issue #497). It was written only when the show answered, so a kill or a dispose in between lost a reward the network paid. One receipt per show; a show that ends `Closed` or `Failed` after the reward keeps it as the pending reward and delivers none in its callback (the owner's decision of 2026-12-09). Tests: harness `AC79` (red before: no pending reward after earned or after a restart), `AC80`, `AC82`.
+
+- **A reward kept after its show closed is written in the release failure log** (issue #498). `AdFailureLog` now writes the `Rewarded` row whose detail says it was retained as pending; ordinary rewards stay unlogged. Test: harness `AC81` (red before: log lines=0).
+
 - **An opened ad that ends as failed counts for the gaps and caps** (#470).
   - `AdController` recorded a show only for `Rewarded` and `Closed`. An interstitial that opened and took the focus, then ended as
     `Failed` by the show window because its close never arrived (#180), was on screen but did not count: the next natural break
