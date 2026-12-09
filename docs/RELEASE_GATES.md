@@ -1,5 +1,33 @@
 # Release gates
 
+## Layer audit and store policy cycle on `2a39d458` — 2026-12-09/10
+
+The layer audit's fixes #470–#508 and #510–#516 (each red first: the red message is in its changelog entry), #463
+(iOS share sheet) and the store policy register (`docs/research/STORE_POLICY_2026-12-09.md`, ads `POLICY_COMPLIANCE.md`)
+are on `main` from `f8c627ba` to `2a39d458`. The lider's review returned RED once (#505 with a save throttler: red
+`ram=1000, durable=1000; expected 1007/1007`, fixed in `f9cde407`), then ONAY on `2a39d458`. Unity 6000.6.8f1, .NET SDK
+10.0.404, the machine idle during the Unity runs (#509, Policy below).
+
+| Gate | Result on `2a39d458` |
+|---|---|
+| Host harness | 0 failed (`dotnet run --project tools/nexus-benchmark`, also the pre-commit hook of every commit) |
+| Compile check | 0 errors, 0 warnings |
+| Docs | 161 markdown files, 0 broken links |
+| Dependencies, offline | 30 rows, 0 problems. `--newest` on 2026-12-09 found 10 rows with a newer stable (Unity 6000.6.12f1, LevelPlay 9.7.1, Firebase 14.2.0, Unity IAP 5.6.2, Input System 1.20.2, EDM 2.2.0, .NET SDK 10.0.405, Reflex 14.5.0, `com.unity.ide.rider` 3.1.2, `com.unity.ide.visualstudio` 2.0.30): by the owner's decision of 2026-12-09 they move in the next cycle (#429), so the Dependencies table keeps its proven versions |
+| EditMode | **1203 / 1199 / 0 / 4** (`Nexus/artifacts/editmode-2a39d458.xml`), 0 Burst lines. Skipped: `A05_BuildHooksRejectInvalidSceneSettingsInsteadOfPassingTheResourcesAsset` (isolated batch project), `AGameSignalNamedTimerTickSignal_IsTraced` (`NEXUS_DEBUG` only), `TransientGraph_CreatesOnlyItsThreeObjectsOnMonoAfterWarmup` (Mono only), `Inspectors_DrawAdditionalNestedSerializedSettings` (graphics device) |
+| PlayMode | **365 / 365 / 0 / 0** (`Nexus/artifacts/playmode-2a39d458.xml`), 0 Burst lines |
+
+Proof projects, on `e4a7d5a8` (the packages they compile changed after it only in #515's test, rerun below), results in
+`Nexus/artifacts/proofs-20261209/`: AdMob (`admob-20261119/AdMobConsumer`) EditMode 195 / 193 / 1 / 1, the failure being
+#515 (a test that read the host project's asset), after its fix 27 / 27 in the AdMob project and 9 / 9 in the development
+project; Google Play (`googleplay-20261102`, built with `-buildTarget Android`) 20 / 20; Unity IAP 5.4.4 (`iap-20261031`)
+EditMode 16 / 16, PlayMode 22 / 22; Unity IAP 5.5.1 (`iap-20261119`) 16 / 16 and 22 / 22. Firebase 14.1.0
+(`firebase-20261111`, #476): red 20 / 19 / 1, green 20 / 20 (`476-red.xml`, `476-green.xml`).
+
+Not run here: nothing for iOS was compiled by Xcode or run on an iPhone or iPad (#434, #435, #436, #443, #457, #459,
+#463 stay open for the Mac); no device run in this cycle (gates 9, 10 and 12 keep their `3d53b2f` results); games
+re-pin to `2a39d458` in their own issues (gate 11).
+
 ## Audit fixes #447-#456 on `b812b1f4` — 2026-11-24
 
 An external audit was checked against the code. Its verified defects are fixed in `9762a194..b812b1f4`: #447, #448, #449,
@@ -338,5 +366,11 @@ One row per dependency (#138; the rule is in `CLAUDE.md`, Dependencies). Minimum
   implementation, assert constants, or duplicate another test are removed, not added.
 - Evidence is a result file or a log from the command above, dated and tied to a commit.
   "Verified" without that is not used in any document.
+- The full Unity EditMode and PlayMode gates run with nothing else on the machine (no host harness,
+  no other Unity, no agent builds): Burst 2.0.0 compiles through a local gRPC service, and on a busy
+  machine an aborted call logs `Unexpected error in Burst compilation ... Error starting gRPC call`,
+  which the test framework counts against whichever test is running (#509). A test that fails with
+  only that line is rerun alone, class by class, and both result files are recorded; any other
+  failure stays a failure (the owner's decision of 2026-12-09).
 - Performance claims name the workload, platform, Unity version, competitor versions and the
   reproduction tool. Host benchmarks never stand in for device measurements.
