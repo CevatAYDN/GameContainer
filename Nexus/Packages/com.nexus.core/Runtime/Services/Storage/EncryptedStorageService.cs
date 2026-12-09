@@ -93,6 +93,20 @@ namespace Nexus.Core.Services
         // concurrent SetString/DeleteKey can never have its newer value hidden by an older
         // Save completion.
         private readonly Dictionary<string, long> _keyVersions = new(StringComparer.Ordinal);
+        // Under _lock: keys whose import is committed but whose KeyImported has not finished (#505). A subscriber that writes its
+        // own copy in that gap (the economy's flush) asks for them first, so it cannot write its old value over the import.
+        private readonly Dictionary<string, int> _unannouncedImports = new(StringComparer.Ordinal);
+
+        internal string[] UnannouncedImportedKeys()
+        {
+            lock (_lock)
+            {
+                if (_unannouncedImports.Count == 0) return Array.Empty<string>();
+                var keys = new string[_unannouncedImports.Count];
+                _unannouncedImports.Keys.CopyTo(keys, 0);
+                return keys;
+            }
+        }
         private long _mutationVersion;
         private readonly object _lock = new();
         private volatile bool _disposed;
@@ -1059,6 +1073,8 @@ namespace Nexus.Core.Services
                                     _cache[key] = value;
                                     BumpKeyVersionLocked(key);
                                     _dirtyKeys.Remove(key);
+                                    _unannouncedImports.TryGetValue(key, out int open);
+                                    _unannouncedImports[key] = open + 1;
                                 }
                                 else refused = "the key was written while the import waited, and that newer value is kept";
                             }
@@ -1072,7 +1088,17 @@ namespace Nexus.Core.Services
             }
             if (refused != null) return ImportRefused(key, refused, out failure);
             failure = null;
-            RaiseKeyImported(key);
+            try { RaiseKeyImported(key); }
+            finally
+            {
+                lock (_lock)
+                {
+                    if (_unannouncedImports.TryGetValue(key, out int open))
+                    {
+                        if (open <= 1) _unannouncedImports.Remove(key); else _unannouncedImports[key] = open - 1;
+                    }
+                }
+            }
             return true;
         }
 

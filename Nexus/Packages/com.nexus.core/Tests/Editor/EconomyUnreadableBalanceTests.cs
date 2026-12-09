@@ -647,6 +647,76 @@ namespace Nexus.Editor.Tests
                 "after a valid import the currency works and persists again");
         }
 
+#if UNITY_EDITOR
+        [Test]
+#endif
+        public void Import_FlushBeforeTheNotification_DoesNotWriteTheOldBalanceOverTheImport()
+        {
+            using var files = new Files();
+            Seed(files, false);
+            var throttler = new SaveThrottler { TimeProvider = new Clock() };
+            throttler.ForceSave("economy", () => { });
+            var store = files.Open();
+            // Runs before the economy's own subscriber: a flush landing after the import is committed and before the economy hears of it (#505).
+            store.KeyImported += _ => throttler.Flush();
+            var economy = files.Economy(store, throttler);
+            Require(economy.GetBalance("coin") == 1000, "fixture balance");
+            string payload = store.ExportEncryptedSaveData(LongKey);
+            economy.Earn("coin", 5); // deferred: the store still holds 1000
+            Require(store.ImportEncryptedSaveData(LongKey, payload), "the import must succeed");
+            throttler.Flush();
+            long durable = files.Open().GetLong(LongKey, -1);
+            throttler.OnDispose();
+            Require(durable == 1000 && economy.GetBalance("coin") == 1000,
+                $"a flush between the import and its notification must not write the old RAM balance over it: durable={durable}, ram={economy.GetBalance("coin")}; expected 1000/1000.");
+        }
+
+#if UNITY_EDITOR
+        [Test]
+#endif
+        public void Import_AfterAnUndecodableImport_StillReachesAnEarlierSubscriber()
+        {
+            using var files = new Files();
+            var store = files.Open();
+            var first = files.Economy(store);
+            Require(first.EarnOnce("coin", 100, "r1"), "fixture earning must apply");
+            string valid = store.ExportEncryptedSaveData(WalletKey);
+            first.Earn("coin", 50);
+            first.Dispose();
+            var live = files.Economy(store);
+            var heard = new List<long>();
+            live.GetObservableBalance("coin").OnChanged((_, value) => heard.Add(value));
+            store.SetString(WalletKey, "not-a-wallet");
+            store.SaveOrThrow();
+            Require(store.ImportEncryptedSaveData(WalletKey, store.ExportEncryptedSaveData(WalletKey)), "the garbage import itself must succeed");
+            Require(store.ImportEncryptedSaveData(WalletKey, valid), "a valid import must be accepted");
+            Require(heard.Count > 0 && heard[heard.Count - 1] == 100 && live.GetBalance("coin") == 100,
+                $"a subscriber attached before an undecodable import must hear the next valid one: heard=[{string.Join(",", heard)}], balance={live.GetBalance("coin")}; expected last 100.");
+        }
+
+#if UNITY_EDITOR
+        [Test]
+#endif
+        public void Import_EarnOnceBeforeTheNotification_LandsOnTheImportedBalance()
+        {
+            using var files = new Files();
+            var store = files.Open();
+            EconomyService economy = null;
+            bool gapApplied = false;
+            // Runs before the economy's own subscriber: the earn lands after the import's commit and before the economy hears of it (#505).
+            store.KeyImported += _ => gapApplied = economy.EarnOnce("coin", 7, "r2");
+            economy = files.Economy(store);
+            Require(economy.EarnOnce("coin", 100, "r1"), "fixture earning must apply");
+            string imported = store.ExportEncryptedSaveData(WalletKey);
+            economy.Earn("coin", 50);
+            Require(store.ImportEncryptedSaveData(WalletKey, imported), "the import must succeed");
+            var reopened = files.Economy(files.Open());
+            long durable = reopened.GetBalance("coin");
+            Require(gapApplied && durable == 107 && economy.GetBalance("coin") == 107
+                && !economy.EarnOnce("coin", 7, "r2") && !economy.EarnOnce("coin", 100, "r1"),
+                $"an EarnOnce between the import and its notification must land on the imported balance: applied={gapApplied}, durable={durable}, ram={economy.GetBalance("coin")}; expected true/107/107 with both receipts kept.");
+        }
+
         private static string Probe(EconomyService economy)
         {
             string Run(Func<object> action)

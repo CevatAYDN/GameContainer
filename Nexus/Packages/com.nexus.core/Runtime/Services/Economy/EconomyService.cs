@@ -198,6 +198,10 @@ namespace Nexus.Core.Services
         private IPlayerPrefsService _subscribedStore;
         // Counts imports: a prefetch that read before one and stores after it reads again (#505).
         private int _importCount;
+        // Under _balanceLock: observables of a currency an undecodable import took out of RAM. They keep their subscribers and
+        // rejoin the next valid import, so a listener attached earlier still hears the restored balance (#505).
+        private readonly Dictionary<string, SecureObservableLong> _parkedLong = new Dictionary<string, SecureObservableLong>();
+        private readonly Dictionary<string, SecureObservableBigDouble> _parkedBig = new Dictionary<string, SecureObservableBigDouble>();
 
         public override ValueTask InitializeAsync(CancellationToken ct)
         {
@@ -353,6 +357,7 @@ namespace Nexus.Core.Services
             {
                 if (_disposed || _disposing) throw new ObjectDisposedException(nameof(EconomyService));
                 RequireMutationAllowedLocked();
+                ApplyUnannouncedImportsLocked(store);
                 LazyLoadBalance(currencyId);
                 applied = ReceiptIdsLocked(currencyId).Add(receiptId);
                 if (applied)
@@ -377,6 +382,7 @@ namespace Nexus.Core.Services
             {
                 if (_disposed || _disposing) throw new ObjectDisposedException(nameof(EconomyService));
                 RequireMutationAllowedLocked();
+                ApplyUnannouncedImportsLocked(store);
                 var balance = LazyLoadBigBalance(currencyId);
                 applied = ReceiptIdsLocked(currencyId).Add(receiptId);
                 if (applied)
@@ -893,6 +899,7 @@ namespace Nexus.Core.Services
             {
                 if (_disposed) return;
                 RequireMutationAllowedLocked();
+                ApplyUnannouncedImportsLocked(store);
                 foreach (var kvp in _balances)
                 {
                     if (!_bigBalances.ContainsKey(kvp.Key))
@@ -1036,27 +1043,68 @@ namespace Nexus.Core.Services
         {
             string currencyId = string.IsNullOrEmpty(key) ? null : ImportedCurrency(key);
             if (currencyId == null) return;
-            string discarded = null;
+            string discarded;
             Interlocked.Increment(ref _importCount);
             lock (_balanceLock)
             {
                 if (_disposed || _disposing) return;
+                discarded = ApplyImportLocked(currencyId);
+            }
+            if (discarded != null)
+                NexusLog.WarnAlways($"[Economy] An import replaced the loaded '{currencyId}' ({discarded}); an unsaved change of it was discarded.");
+        }
+
+        // A flush that runs between an import's commit and its notification would write the old RAM balance over the import, and the
+        // notification would then read that same value and see no change (#505): the flush takes such imports in first. Under _balanceLock.
+        private void ApplyUnannouncedImportsLocked(IPlayerPrefsService store)
+        {
+            if (!(store is EncryptedStorageService encrypted)) return;
+            foreach (string key in encrypted.UnannouncedImportedKeys())
+            {
+                string currencyId = ImportedCurrency(key);
+                if (currencyId == null) continue;
+                Interlocked.Increment(ref _importCount);
+                string discarded = ApplyImportLocked(currencyId);
+                if (discarded != null)
+                    NexusLog.WarnAlways($"[Economy] An import replaced the loaded '{currencyId}' ({discarded}); an unsaved change of it was discarded.");
+            }
+        }
+
+        // Under _balanceLock. Returns "old -> new" when a loaded balance changed, else null.
+        private string ApplyImportLocked(string currencyId)
+        {
+            string discarded = null;
+            {
                 _prefetched.TryRemove(currencyId, out _);
                 bool hasLong = _balances.TryGetValue(currencyId, out var longBalance);
                 bool hasBig = _bigBalances.TryGetValue(currencyId, out var bigBalance);
-                if (!hasLong && !hasBig) return;
+                bool parked = false;
+                if (!hasLong && !hasBig)
+                {
+                    parked = _parkedLong.ContainsKey(currencyId) || _parkedBig.ContainsKey(currencyId);
+                    if (!parked) return null;
+                }
                 if (!TryReadSaved(currencyId, out var saved, out var unreadableKey))
                 {
+                    if (parked) return null; // already out of RAM; still unreadable
                     // Restart equivalence: the currency leaves RAM, so every touch meets the same unreadable first-touch refusal as
-                    // on a fresh service, and no flush can write the old balance over the import. Its old observables go quiet.
-                    if (_balances.TryRemove(currencyId, out var oldLong)) oldLong.ClearOnChanged();
-                    if (_bigBalances.TryRemove(currencyId, out var oldBig)) oldBig.ClearOnChanged();
+                    // on a fresh service, and no flush can write the old balance over the import. Its observables keep their
+                    // subscribers, parked until a valid import (#505).
+                    if (_balances.TryRemove(currencyId, out var oldLong)) _parkedLong[currencyId] = oldLong;
+                    if (_bigBalances.TryRemove(currencyId, out var oldBig)) _parkedBig[currencyId] = oldBig;
                     _receiptIds.Remove(currencyId);
                     _walletTails.Remove(currencyId);
                     _pendingEarnNotices.Remove(currencyId);
                     _legacyKeyDeleted.Remove(currencyId);
                     NexusLog.WarnAlways($"[Economy] The imported '{unreadableKey}' of '{currencyId}' cannot be decoded: the loaded balance was dropped and every touch is refused until a valid import or restore.");
-                    return;
+                    return null;
+                }
+                if (parked)
+                {
+                    if (_parkedLong.TryGetValue(currencyId, out longBalance)) { _balances[currencyId] = longBalance; hasLong = true; }
+                    if (_parkedBig.TryGetValue(currencyId, out bigBalance)) { _bigBalances[currencyId] = bigBalance; hasBig = true; }
+                    _parkedLong.Remove(currencyId);
+                    _parkedBig.Remove(currencyId);
                 }
                 BigDouble before = hasBig ? bigBalance.Value : new BigDouble(longBalance.Value);
                 _walletTails.Remove(currencyId);
@@ -1079,10 +1127,9 @@ namespace Nexus.Core.Services
                     longBalance.SetByService(Math.Max(0, saved.Long));
                     after = new BigDouble(longBalance.Value);
                 }
-                if (before != after) discarded = $"{before} -> {after}";
+                if (!parked && before != after) discarded = $"{before} -> {after}";
             }
-            if (discarded != null)
-                NexusLog.WarnAlways($"[Economy] An import replaced the loaded '{currencyId}' ({discarded}); an unsaved change of it was discarded.");
+            return discarded;
         }
 
         public override void Dispose()
@@ -1114,6 +1161,10 @@ namespace Nexus.Core.Services
                     _balances.Clear();
                     foreach (var kvp in _bigBalances) kvp.Value.ClearOnChanged();
                     _bigBalances.Clear();
+                    foreach (var kvp in _parkedLong) kvp.Value.ClearOnChanged();
+                    _parkedLong.Clear();
+                    foreach (var kvp in _parkedBig) kvp.Value.ClearOnChanged();
+                    _parkedBig.Clear();
                     _prefetched.Clear();
                     _receiptIds.Clear();
                     _walletTails.Clear();

@@ -32,6 +32,9 @@ namespace NexusBench
             Check(nameof(tests.Import_OfAnUndecodableWallet_BehavesAsAFreshServiceOnTheSameStore), tests.Import_OfAnUndecodableWallet_BehavesAsAFreshServiceOnTheSameStore);
             Check(nameof(tests.Import_OfAPrefetchedButNotLoadedCurrency_IsReadAtTheFirstTouch), tests.Import_OfAPrefetchedButNotLoadedCurrency_IsReadAtTheFirstTouch);
             Check(nameof(tests.Import_ThroughEachKeyForm_ReplacesTheLoadedBalance), tests.Import_ThroughEachKeyForm_ReplacesTheLoadedBalance);
+            Check(nameof(tests.Import_FlushBeforeTheNotification_DoesNotWriteTheOldBalanceOverTheImport), tests.Import_FlushBeforeTheNotification_DoesNotWriteTheOldBalanceOverTheImport);
+            Check(nameof(tests.Import_AfterAnUndecodableImport_StillReachesAnEarlierSubscriber), tests.Import_AfterAnUndecodableImport_StillReachesAnEarlierSubscriber);
+            Check(nameof(tests.Import_EarnOnceBeforeTheNotification_LandsOnTheImportedBalance), tests.Import_EarnOnceBeforeTheNotification_LandsOnTheImportedBalance);
             return failures;
 
             void Check(string name, Action test)
