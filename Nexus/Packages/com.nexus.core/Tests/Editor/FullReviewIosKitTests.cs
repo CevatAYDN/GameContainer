@@ -156,6 +156,8 @@ namespace Nexus.Editor.Tests
             string added = InfoPlistRules.MergeInfoPlistStrings("\"Other\" = \"x\";", "CFBundleDisplayName", "Game");
             Require(added == "\"Other\" = \"x\";\n\"CFBundleDisplayName\" = \"Game\";\n", "A missing key is appended on its own line: " + added);
             Require(InfoPlistRules.MergeInfoPlistStrings(null, "CFBundleDisplayName", "Game") == InfoPlistRules.InfoPlistStrings("CFBundleDisplayName", "Game"), "No file yet gives the plain file.");
+            string commented = InfoPlistRules.MergeInfoPlistStrings("\"CFBundleDisplayName\" = \"Old\"; // shown under the icon\n", "CFBundleDisplayName", "Game");
+            Require(commented == "\"CFBundleDisplayName\" = \"Game\"; // shown under the icon\n", "A key line that ends in a comment is replaced in place, its comment kept: " + commented);
         }
 
 #if UNITY_EDITOR
@@ -163,7 +165,7 @@ namespace Nexus.Editor.Tests
 #endif
         public void IosKit_LanguageCode_MustBeATagWithoutPathCharacters()
         {
-            Require(InfoPlistRules.IsValidLanguageCode("tr") && InfoPlistRules.IsValidLanguageCode("zh-Hans") && InfoPlistRules.IsValidLanguageCode("pt-BR"), "BCP-47 style tags are valid.");
+            Require(InfoPlistRules.IsValidLanguageCode("tr") && InfoPlistRules.IsValidLanguageCode("zh-Hans") && InfoPlistRules.IsValidLanguageCode("pt-BR") && InfoPlistRules.IsValidLanguageCode("pt_BR") && InfoPlistRules.IsValidLanguageCode("zh_Hant"), "BCP-47 style tags are valid, and the underscore lproj names Xcode still reads.");
             Require(!InfoPlistRules.IsValidLanguageCode("") && !InfoPlistRules.IsValidLanguageCode(null) && !InfoPlistRules.IsValidLanguageCode("../x") && !InfoPlistRules.IsValidLanguageCode("a/b") && !InfoPlistRules.IsValidLanguageCode("a\\b"), "Empty and path-like codes are rejected.");
         }
 

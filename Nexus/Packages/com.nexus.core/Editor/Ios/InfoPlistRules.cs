@@ -71,14 +71,15 @@ namespace Nexus.Editor.Ios
         {
             if (string.IsNullOrWhiteSpace(existing)) return InfoPlistStrings(key, value);
             string entry = InfoPlistStrings(key, value).TrimEnd('\n');
-            var line = new Regex("^[ \\t]*\"?" + Regex.Escape(key) + "\"?[ \\t]*=[ \\t]*\"(?:[^\"\\\\]|\\\\.)*\"[ \\t]*;[ \\t]*(?=\r?$)", RegexOptions.Multiline | RegexOptions.CultureInvariant);
-            if (line.IsMatch(existing)) return line.Replace(existing, entry.Replace("$", "$$"), 1);
+            var line = new Regex("^[ \\t]*\"?" + Regex.Escape(key) + "\"?[ \\t]*=[ \\t]*\"(?:[^\"\\\\]|\\\\.)*\"[ \\t]*;(?<tail>[ \\t]*(?://[^\r\n]*|/\\*.*?\\*/[ \\t]*)?)(?=\r?$)", RegexOptions.Multiline | RegexOptions.CultureInvariant);
+            // a comment after the entry stays on its line
+            if (line.IsMatch(existing)) return line.Replace(existing, m => entry + m.Groups["tail"].Value, 1);
             return existing + (existing.EndsWith("\n", StringComparison.Ordinal) ? string.Empty : "\n") + entry + "\n";
         }
 
-        private static readonly Regex LanguageTag = new Regex("^[A-Za-z]{2,3}(-[A-Za-z0-9]{2,8})*$", RegexOptions.CultureInvariant);
+        private static readonly Regex LanguageTag = new Regex("^[A-Za-z]{2,3}([-_][A-Za-z0-9]{2,8})*$", RegexOptions.CultureInvariant);
 
-        /// <summary>A language code that is safe as the <c>&lt;code&gt;.lproj</c> folder name: a BCP-47 style tag, never empty or a path.</summary>
+        /// <summary>A language code that is safe as the <c>&lt;code&gt;.lproj</c> folder name: a BCP-47 style tag, or the underscore form Xcode still reads (<c>pt_BR</c>), never empty or a path.</summary>
         public static bool IsValidLanguageCode(string code) => code != null && LanguageTag.IsMatch(code);
 
         private static string Escape(string text)
