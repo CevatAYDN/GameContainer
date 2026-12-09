@@ -136,6 +136,23 @@ namespace Nexus.Editor.Tests
             Require(reward == 0, $"A reward whose consumed mark was not confirmed must not be granted: reward={reward}; expected 0.");
         }
 
+#if UNITY_EDITOR
+        [Test]
+#endif
+        public void ConsumeOfflineSeconds_UnconfirmedMarkIsRolledBack_SoALaterSaveCannotPersistItUngranted()
+        {
+            var store = new InMemoryPlayerPrefsService();
+            store.SetLong(TimestampKey, DateTimeOffset.UtcNow.ToUnixTimeSeconds() - 7200);
+            store.SaveOrThrow();
+            store.FailNextSaves(1);
+            long first = OfflineTimeCalculator.ConsumeOfflineSeconds(store, 3600, TimestampKey);
+            store.SetInt("unrelated", 1);
+            store.SaveOrThrow();
+            long second = OfflineTimeCalculator.ConsumeOfflineSeconds(store, 3600, TimestampKey);
+            Require(first == 0 && second == 3600,
+                $"An unconfirmed mark must not survive in memory for a later save to persist: first={first} (expected 0), second={second} (expected 3600).");
+        }
+
         private static void Require(bool condition, string message)
         {
             if (!condition) throw new InvalidOperationException(message);
