@@ -38,6 +38,12 @@ namespace Nexus.Editor.Ios
                 throw new BuildFailedException("[Nexus iOS] PrivacyInfo.xcprivacy declaration is invalid (GameContainer #436):\n - " + string.Join("\n - ", problems));
             }
 
+            foreach (var language in settings.languages)
+            {
+                if (!InfoPlistRules.IsValidLanguageCode(language.code))
+                    throw new BuildFailedException("[Nexus iOS] IosKitSettings language code '" + language.code + "' is not a language tag such as en, tr or zh-Hans (it names the <code>.lproj folder; GameContainer #436).");
+            }
+
             string plistPath = Path.Combine(pathToBuiltProject, "Info.plist");
             var plist = InfoPlistRules.Apply(File.ReadAllText(plistPath), settings.ToInfoPlistOptions());
             if (plist.Errors.Count > 0)
@@ -65,7 +71,10 @@ namespace Nexus.Editor.Ios
                 if (string.IsNullOrEmpty(language.displayName)) continue;
                 string folder = language.code + ".lproj";
                 Directory.CreateDirectory(Path.Combine(pathToBuiltProject, folder));
-                File.WriteAllText(Path.Combine(pathToBuiltProject, folder, "InfoPlist.strings"), InfoPlistRules.InfoPlistStrings("CFBundleDisplayName", language.displayName));
+                // Merge: a game's or an SDK's earlier InfoPlist.strings keeps its other keys (#436).
+                string stringsPath = Path.Combine(pathToBuiltProject, folder, "InfoPlist.strings");
+                string earlier = File.Exists(stringsPath) ? File.ReadAllText(stringsPath) : null;
+                File.WriteAllText(stringsPath, InfoPlistRules.MergeInfoPlistStrings(earlier, "CFBundleDisplayName", language.displayName));
                 if (proj.FindFileGuidByProjectPath(folder) == null)
                 {
                     string folderGuid = proj.AddFolderReference(folder, folder, PBXSourceTree.Source);

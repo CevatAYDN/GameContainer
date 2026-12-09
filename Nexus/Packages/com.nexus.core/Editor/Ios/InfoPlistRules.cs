@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.Text;
+using System.Text.RegularExpressions;
 
 namespace Nexus.Editor.Ios
 {
@@ -61,6 +62,24 @@ namespace Nexus.Editor.Ios
             var b = new StringBuilder("\"").Append(Escape(key)).Append("\" = \"").Append(Escape(value)).Append("\";\n");
             return b.ToString();
         }
+
+        /// <summary>
+        /// <paramref name="existing"/> (a game's or an SDK's earlier <c>InfoPlist.strings</c>, or null) with one entry replaced or appended;
+        /// every other line, comment included, is kept.
+        /// </summary>
+        public static string MergeInfoPlistStrings(string existing, string key, string value)
+        {
+            if (string.IsNullOrWhiteSpace(existing)) return InfoPlistStrings(key, value);
+            string entry = InfoPlistStrings(key, value).TrimEnd('\n');
+            var line = new Regex("^[ \\t]*\"?" + Regex.Escape(key) + "\"?[ \\t]*=[ \\t]*\"(?:[^\"\\\\]|\\\\.)*\"[ \\t]*;[ \\t]*(?=\r?$)", RegexOptions.Multiline | RegexOptions.CultureInvariant);
+            if (line.IsMatch(existing)) return line.Replace(existing, entry.Replace("$", "$$"), 1);
+            return existing + (existing.EndsWith("\n", StringComparison.Ordinal) ? string.Empty : "\n") + entry + "\n";
+        }
+
+        private static readonly Regex LanguageTag = new Regex("^[A-Za-z]{2,3}(-[A-Za-z0-9]{2,8})*$", RegexOptions.CultureInvariant);
+
+        /// <summary>A language code that is safe as the <c>&lt;code&gt;.lproj</c> folder name: a BCP-47 style tag, never empty or a path.</summary>
+        public static bool IsValidLanguageCode(string code) => code != null && LanguageTag.IsMatch(code);
 
         private static string Escape(string text)
             => (text ?? string.Empty).Replace("\\", "\\\\").Replace("\"", "\\\"").Replace("\r\n", "\\n").Replace("\n", "\\n").Replace("\r", "\\n");

@@ -95,6 +95,81 @@ namespace Nexus.Editor.Tests
 #if UNITY_EDITOR
         [Test]
 #endif
+        public void IosKit_ReasonCodes_AreCheckedAgainstTheirCategoryInApplesList()
+        {
+            var spec = new PrivacyManifestSpec();
+            spec.AccessedApis.Add(new PrivacyAccessedApi { Category = "NSPrivacyAccessedAPICategoryUserDefaults", Reasons = { "CA92.9" } });
+            spec.AccessedApis.Add(new PrivacyAccessedApi { Category = "NSPrivacyAccessedAPICategorySystemBootTime", Reasons = { "CA92.1" } });
+            spec.AccessedApis.Add(new PrivacyAccessedApi { Category = "NSPrivacyAccessedAPICategoryFileTimestamp", Reasons = { "DDA9.1", "C617.1", "3B52.1", "0A2A.1" } });
+
+            var errors = PrivacyManifest.Validate(spec, false);
+
+            Require(errors.Count == 2, "Only the unknown code and the code of another category fail: " + string.Join(" | ", errors));
+            Require(errors.Exists(e => e.Contains("'CA92.9'") && e.Contains("PrivacyManifest")), "An unknown code names the table to update.");
+            Require(errors.Exists(e => e.Contains("'CA92.1'") && e.Contains("SystemBootTime")), "A code of another category fails.");
+        }
+
+#if UNITY_EDITOR
+        [Test]
+#endif
+        public void IosKit_EveryReasonCodeOfApplesList_IsAccepted()
+        {
+            var spec = new PrivacyManifestSpec();
+            spec.AccessedApis.Add(new PrivacyAccessedApi { Category = "NSPrivacyAccessedAPICategoryUserDefaults", Reasons = { "CA92.1", "1C8F.1", "C56D.1", "AC6B.1" } });
+            spec.AccessedApis.Add(new PrivacyAccessedApi { Category = "NSPrivacyAccessedAPICategorySystemBootTime", Reasons = { "35F9.1", "8FFB.1", "3D61.1" } });
+            spec.AccessedApis.Add(new PrivacyAccessedApi { Category = "NSPrivacyAccessedAPICategoryDiskSpace", Reasons = { "85F4.1", "E174.1", "7D9E.1", "B728.1" } });
+            spec.AccessedApis.Add(new PrivacyAccessedApi { Category = "NSPrivacyAccessedAPICategoryActiveKeyboards", Reasons = { "3EC4.1", "54BD.1" } });
+            Require(PrivacyManifest.Validate(spec, false).Count == 0, "Every documented code of its own category is valid.");
+        }
+
+#if UNITY_EDITOR
+        [Test]
+#endif
+        public void IosKit_UnknownDataTypeOrPurpose_IsRejected_AndEveryListedOneAccepted()
+        {
+            var bad = new PrivacyManifestSpec();
+            bad.DataTypes.Add(new PrivacyDataType { Type = "NSPrivacyCollectedDataTypeFavouriteColour", Purposes = { "NSPrivacyCollectedDataTypePurposeAnalytics" } });
+            bad.DataTypes.Add(new PrivacyDataType { Type = "NSPrivacyCollectedDataTypeCrashData", Purposes = { "NSPrivacyCollectedDataTypePurposeFun" } });
+            var errors = PrivacyManifest.Validate(bad, false);
+            Require(errors.Count == 2 && errors.Exists(e => e.Contains("FavouriteColour")) && errors.Exists(e => e.Contains("PurposeFun")), "An unknown data type and an unknown purpose each fail: " + string.Join(" | ", errors));
+
+            var good = new PrivacyManifestSpec();
+            foreach (string name in new[] { "AdvertisingData", "AudioData", "BrowsingHistory", "CoarseLocation", "Contacts", "CrashData", "CreditInfo", "CustomerSupport", "DeviceID", "EmailAddress", "EmailsOrTextMessages", "EnvironmentScanning", "Fitness", "GameplayContent", "Hands", "Head", "Health", "Name", "OtherDataTypes", "OtherDiagnosticData", "OtherFinancialInfo", "OtherUsageData", "OtherUserContactInfo", "OtherUserContent", "PaymentInfo", "PerformanceData", "PhoneNumber", "PhotosorVideos", "PhysicalAddress", "PreciseLocation", "ProductInteraction", "PurchaseHistory", "SearchHistory", "SensitiveInfo", "UserID" })
+            {
+                var type = new PrivacyDataType { Type = "NSPrivacyCollectedDataType" + name };
+                foreach (string purpose in new[] { "Analytics", "AppFunctionality", "DeveloperAdvertising", "Other", "ProductPersonalization", "ThirdPartyAdvertising" }) type.Purposes.Add("NSPrivacyCollectedDataTypePurpose" + purpose);
+                good.DataTypes.Add(type);
+            }
+            Require(PrivacyManifest.Validate(good, false).Count == 0, "All 35 data types and 6 purposes of Apple's list are valid.");
+        }
+
+#if UNITY_EDITOR
+        [Test]
+#endif
+        public void IosKit_InfoPlistStrings_MergeKeepsOtherKeys_AndReplacesOrAddsTheDisplayName()
+        {
+            string existing = "/* game */\n\"NSUserTrackingUsageDescription\" = \"Bu reklam icin\";\n\"CFBundleDisplayName\" = \"Old\";\n";
+            string merged = InfoPlistRules.MergeInfoPlistStrings(existing, "CFBundleDisplayName", "New \"X\"");
+            Require(merged.Contains("\"NSUserTrackingUsageDescription\" = \"Bu reklam icin\";") && merged.Contains("/* game */"), "The game's other keys and comments survive.");
+            Require(merged.Contains("\"CFBundleDisplayName\" = \"New \\\"X\\\"\";") && !merged.Contains("Old"), "An existing display name is replaced, not duplicated.");
+
+            string added = InfoPlistRules.MergeInfoPlistStrings("\"Other\" = \"x\";", "CFBundleDisplayName", "Game");
+            Require(added == "\"Other\" = \"x\";\n\"CFBundleDisplayName\" = \"Game\";\n", "A missing key is appended on its own line: " + added);
+            Require(InfoPlistRules.MergeInfoPlistStrings(null, "CFBundleDisplayName", "Game") == InfoPlistRules.InfoPlistStrings("CFBundleDisplayName", "Game"), "No file yet gives the plain file.");
+        }
+
+#if UNITY_EDITOR
+        [Test]
+#endif
+        public void IosKit_LanguageCode_MustBeATagWithoutPathCharacters()
+        {
+            Require(InfoPlistRules.IsValidLanguageCode("tr") && InfoPlistRules.IsValidLanguageCode("zh-Hans") && InfoPlistRules.IsValidLanguageCode("pt-BR"), "BCP-47 style tags are valid.");
+            Require(!InfoPlistRules.IsValidLanguageCode("") && !InfoPlistRules.IsValidLanguageCode(null) && !InfoPlistRules.IsValidLanguageCode("../x") && !InfoPlistRules.IsValidLanguageCode("a/b") && !InfoPlistRules.IsValidLanguageCode("a\\b"), "Empty and path-like codes are rejected.");
+        }
+
+#if UNITY_EDITOR
+        [Test]
+#endif
         public void IosKit_InfoPlist_KeepsWhatTheGameSet_AndRemovesATrackingTextTheLabelContradicts()
         {
             string xml = Plist(Name, Tracking, "\t<key>ITSAppUsesNonExemptEncryption</key>\n\t<true/>\n", Capabilities);

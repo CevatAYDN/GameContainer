@@ -1,7 +1,6 @@
 using System;
 using System.Collections.Generic;
 using System.Text;
-using System.Text.RegularExpressions;
 
 namespace Nexus.Editor.Ios
 {
@@ -37,9 +36,11 @@ namespace Nexus.Editor.Ios
     /// <summary>
     /// Generates and validates the iOS privacy manifest (#436). The validation is the one Apple applies after upload and reports only by
     /// e-mail: ITMS-91054 hit a game whose <c>NSPrivacyAccessedAPIType</c> value was a type name instead of an
-    /// <c>NSPrivacyAccessedAPICategory*</c> constant. Reason codes are checked for shape and presence, not against Apple's list, which
-    /// this repository could not read when it was written (see the iOS port guide); the data-type and purpose constants are checked for
-    /// their prefix only, for the same reason.
+    /// <c>NSPrivacyAccessedAPICategory*</c> constant. Reason codes, data types and purposes are checked against Apple's lists, read
+    /// on 2026-12-09 from Apple's documentation (developer.apple.com/tutorials/data/documentation/bundleresources/app-privacy-configuration/:
+    /// nsprivacyaccessedapitypes/nsprivacyaccessedapitype.json, nsprivacycollecteddatatypes/nsprivacycollecteddatatype.json and
+    /// nsprivacycollecteddatatypes/nsprivacycollecteddatatypepurposes.json). Apple may add codes: a value this class rejects that Apple
+    /// accepts is a stale table, and the error message names it (<see cref="ReasonCodes"/>, <see cref="DataTypeNames"/>, <see cref="PurposeNames"/>) to update.
     /// </summary>
     public static class PrivacyManifest
     {
@@ -54,7 +55,31 @@ namespace Nexus.Editor.Ios
             "NSPrivacyAccessedAPICategoryDiskSpace", "NSPrivacyAccessedAPICategoryActiveKeyboards"
         };
 
-        private static readonly Regex ReasonShape = new Regex(@"^[0-9A-F]{4}\.[0-9]$", RegexOptions.CultureInvariant);
+        /// <summary>Apple's approved reason codes per category (read 2026-12-09).</summary>
+        public static readonly Dictionary<string, string[]> ReasonCodes = new Dictionary<string, string[]>(StringComparer.Ordinal)
+        {
+            ["NSPrivacyAccessedAPICategoryUserDefaults"] = new[] { "CA92.1", "1C8F.1", "C56D.1", "AC6B.1" },
+            ["NSPrivacyAccessedAPICategoryFileTimestamp"] = new[] { "DDA9.1", "C617.1", "3B52.1", "0A2A.1" },
+            ["NSPrivacyAccessedAPICategorySystemBootTime"] = new[] { "35F9.1", "8FFB.1", "3D61.1" },
+            ["NSPrivacyAccessedAPICategoryDiskSpace"] = new[] { "85F4.1", "E174.1", "7D9E.1", "B728.1" },
+            ["NSPrivacyAccessedAPICategoryActiveKeyboards"] = new[] { "3EC4.1", "54BD.1" },
+        };
+
+        /// <summary>The 35 data types Apple lists, without the <see cref="DataTypePrefix"/> (read 2026-12-09).</summary>
+        public static readonly HashSet<string> DataTypeNames = new HashSet<string>(StringComparer.Ordinal)
+        {
+            "AdvertisingData", "AudioData", "BrowsingHistory", "CoarseLocation", "Contacts", "CrashData", "CreditInfo", "CustomerSupport", "DeviceID",
+            "EmailAddress", "EmailsOrTextMessages", "EnvironmentScanning", "Fitness", "GameplayContent", "Hands", "Head", "Health", "Name",
+            "OtherDataTypes", "OtherDiagnosticData", "OtherFinancialInfo", "OtherUsageData", "OtherUserContactInfo", "OtherUserContent", "PaymentInfo",
+            "PerformanceData", "PhoneNumber", "PhotosorVideos", "PhysicalAddress", "PreciseLocation", "ProductInteraction", "PurchaseHistory",
+            "SearchHistory", "SensitiveInfo", "UserID"
+        };
+
+        /// <summary>The 6 purposes Apple lists, without the <see cref="PurposePrefix"/> (read 2026-12-09).</summary>
+        public static readonly HashSet<string> PurposeNames = new HashSet<string>(StringComparer.Ordinal)
+        {
+            "Analytics", "AppFunctionality", "DeveloperAdvertising", "Other", "ProductPersonalization", "ThirdPartyAdvertising"
+        };
 
         /// <summary>The problems of a declaration; empty when it is valid. <paramref name="declaresTracking"/> is the game's statement on the App Store label.</summary>
         public static List<string> Validate(PrivacyManifestSpec spec, bool declaresTracking)
@@ -72,12 +97,12 @@ namespace Nexus.Editor.Ios
             {
                 var type = spec.DataTypes[i];
                 string where = "NSPrivacyCollectedDataTypes[" + i + "] ";
-                if (!IsDataTypeConstant(type.Type)) errors.Add(where + "type '" + type.Type + "' must be an " + DataTypePrefix + "<Name> constant such as NSPrivacyCollectedDataTypeCrashData.");
+                if (!IsDataTypeConstant(type.Type)) errors.Add(where + "type '" + type.Type + "' must be an " + DataTypePrefix + "<Name> constant such as NSPrivacyCollectedDataTypeCrashData; if Apple added the type, update PrivacyManifest.DataTypeNames.");
                 if (type.Purposes.Count == 0) errors.Add(where + "(" + type.Type + ") has no purpose.");
                 foreach (string purpose in type.Purposes)
                 {
-                    if (purpose == null || !purpose.StartsWith(PurposePrefix, StringComparison.Ordinal) || purpose.Length == PurposePrefix.Length)
-                        errors.Add(where + "(" + type.Type + ") purpose '" + purpose + "' must be an " + PurposePrefix + "<Name> constant such as NSPrivacyCollectedDataTypePurposeAnalytics.");
+                    if (!IsPurposeConstant(purpose))
+                        errors.Add(where + "(" + type.Type + ") purpose '" + purpose + "' must be an " + PurposePrefix + "<Name> constant such as NSPrivacyCollectedDataTypePurposeAnalytics; if Apple added the purpose, update PrivacyManifest.PurposeNames.");
                 }
                 if (type.Tracking && !declaresTracking) errors.Add(where + "(" + type.Type + ") is marked tracking but the game declares no tracking.");
             }
@@ -101,15 +126,19 @@ namespace Nexus.Editor.Ios
                 if (api.Reasons.Count == 0) errors.Add(where + "(" + api.Category + ") has no reason code.");
                 foreach (string reason in api.Reasons)
                 {
-                    if (reason == null || !ReasonShape.IsMatch(reason)) errors.Add(where + "(" + api.Category + ") reason '" + reason + "' is not a reason code of the form CA92.1.");
+                    if (reason == null || !ReasonCodes.TryGetValue(api.Category ?? string.Empty, out string[] allowed)) continue; // an unknown category is reported above
+                    if (Array.IndexOf(allowed, reason) < 0)
+                        errors.Add(where + "(" + api.Category + ") reason '" + reason + "' is not one of Apple's codes for this category (" + string.Join(", ", allowed) + "); if Apple added it, update PrivacyManifest.ReasonCodes.");
                 }
             }
             return errors;
         }
 
         private static bool IsDataTypeConstant(string value)
-            => value != null && value.StartsWith(DataTypePrefix, StringComparison.Ordinal) && value.Length > DataTypePrefix.Length
-               && !value.StartsWith(PurposePrefix, StringComparison.Ordinal);
+            => value != null && value.StartsWith(DataTypePrefix, StringComparison.Ordinal) && DataTypeNames.Contains(value.Substring(DataTypePrefix.Length));
+
+        private static bool IsPurposeConstant(string value)
+            => value != null && value.StartsWith(PurposePrefix, StringComparison.Ordinal) && PurposeNames.Contains(value.Substring(PurposePrefix.Length));
 
         /// <summary>Reads a declaration back from the XML of an existing manifest (the ship check's input); an entry of the wrong shape is kept as written so <see cref="Validate"/> reports it.</summary>
         public static PrivacyManifestSpec Parse(string xml)
