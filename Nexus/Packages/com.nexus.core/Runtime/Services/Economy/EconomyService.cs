@@ -287,23 +287,25 @@ namespace Nexus.Core.Services
         }
 
         // A late call (a reward callback while the context closes) is dropped, and every build says so (#164).
-        private bool WarnIfEnded<T>(string operation, string currencyId, T amount) // generic: the hot path does not box
-        {
-            if (!_disposed && !_disposing) return false;
+        // Decided under _balanceLock, logged after it (#473).
+        private static void WarnEnded<T>(string operation, string currencyId, T amount) => // generic: callers do not box
             NexusLog.WarnAlways($"[Economy] {operation}('{currencyId}', {amount}) after Dispose: ignored.");
-            return true;
-        }
 
         public void Earn(string currencyId, long amount, string reason = "")
         {
             RequirePositive(amount);
-            if (WarnIfEnded("Earn", currencyId, amount)) return;
             PrefetchSaved(currencyId);
+            bool ended;
             lock (_balanceLock)
             {
-                if (_disposed || _disposing || string.IsNullOrEmpty(currencyId)) return;
-                AddBalanceLocked(currencyId, amount);
+                ended = _disposed || _disposing;
+                if (!ended && !string.IsNullOrEmpty(currencyId))
+                {
+                    AddBalanceLocked(currencyId, amount);
+                }
             }
+            if (ended) { WarnEnded("Earn", currencyId, amount); return; }
+            if (string.IsNullOrEmpty(currencyId)) return;
 
             SchedulePersist();
 
@@ -316,16 +318,21 @@ namespace Nexus.Core.Services
         public void SetBalance(string currencyId, long amount)
         {
             RequireNonnegative(amount);
-            if (WarnIfEnded("SetBalance", currencyId, amount)) return;
             PrefetchSaved(currencyId);
+            bool ended;
             lock (_balanceLock)
             {
-                if (_disposed || _disposing || string.IsNullOrEmpty(currencyId)) return;
-                RequireMutationAllowedLocked();
-                var prop = LazyLoadBalance(currencyId);
-                if (_bigBalances.TryGetValue(currencyId, out var big)) big.SetByService(new BigDouble(amount));
-                else prop.SetByService(amount);
+                ended = _disposed || _disposing;
+                if (!ended && !string.IsNullOrEmpty(currencyId))
+                {
+                    RequireMutationAllowedLocked();
+                    var prop = LazyLoadBalance(currencyId);
+                    if (_bigBalances.TryGetValue(currencyId, out var big)) big.SetByService(new BigDouble(amount));
+                    else prop.SetByService(amount);
+                }
             }
+            if (ended) { WarnEnded("SetBalance", currencyId, amount); return; }
+            if (string.IsNullOrEmpty(currencyId)) return;
             SchedulePersist();
         }
 
@@ -687,15 +694,20 @@ namespace Nexus.Core.Services
             var validator = RequireBigValidator();
             amount = Normalize(amount);
 
-            if (WarnIfEnded("EarnBig", currencyId, amount)) return;
             PrefetchSaved(currencyId);
+            bool ended;
             lock (_balanceLock)
             {
-                if (_disposed || _disposing || string.IsNullOrEmpty(currencyId)) return;
-                RequireMutationAllowedLocked();
-                var prop = LazyLoadBigBalance(currencyId);
-                prop.SetByService(Normalize(prop.Value + amount));
+                ended = _disposed || _disposing;
+                if (!ended && !string.IsNullOrEmpty(currencyId))
+                {
+                    RequireMutationAllowedLocked();
+                    var prop = LazyLoadBigBalance(currencyId);
+                    prop.SetByService(Normalize(prop.Value + amount));
+                }
             }
+            if (ended) { WarnEnded("EarnBig", currencyId, amount); return; }
+            if (string.IsNullOrEmpty(currencyId)) return;
 
             SchedulePersist();
             if (validator != null) _ = SafeValidateBigEarnAsync(validator, currencyId, amount, reason);
@@ -706,14 +718,19 @@ namespace Nexus.Core.Services
             RequireNonnegative(amount);
             RequireBigValidator();
             amount = Normalize(amount);
-            if (WarnIfEnded("SetBigBalance", currencyId, amount)) return;
             PrefetchSaved(currencyId);
+            bool ended;
             lock (_balanceLock)
             {
-                if (_disposed || _disposing || string.IsNullOrEmpty(currencyId)) return;
-                RequireMutationAllowedLocked();
-                LazyLoadBigBalance(currencyId).SetByService(amount);
+                ended = _disposed || _disposing;
+                if (!ended && !string.IsNullOrEmpty(currencyId))
+                {
+                    RequireMutationAllowedLocked();
+                    LazyLoadBigBalance(currencyId).SetByService(amount);
+                }
             }
+            if (ended) { WarnEnded("SetBigBalance", currencyId, amount); return; }
+            if (string.IsNullOrEmpty(currencyId)) return;
             SchedulePersist();
         }
 
