@@ -52,11 +52,12 @@ namespace Nexus.Capture.Tests
                 CaptureModeService.Open();
                 Time.timeScale = 1f;
                 Time.fixedDeltaTime = 0.01f;
+                float gameFixedDeltaTime = Time.fixedDeltaTime;   // the engine stores its own rounding of 0.01
 
                 CaptureModeService.Close();
 
                 Assert.That(Time.timeScale, Is.EqualTo(1f), "Capture never changed the speed, so Close leaves what the game set.");
-                Assert.That(Time.fixedDeltaTime, Is.EqualTo(0.01f));
+                Assert.That(Time.fixedDeltaTime, Is.EqualTo(gameFixedDeltaTime));
             }
             finally
             {
