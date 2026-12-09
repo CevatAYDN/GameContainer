@@ -43,7 +43,13 @@ namespace Nexus.Core.Services
         public ValueTask OnOpeningAsync(object args, CancellationToken ct)
         {
             OpenArgs = args;
-            OnScreenOpening(args);
+            try { OnScreenOpening(args); }
+            catch
+            {
+                // The open fails before it began: the screen keeps no payload (#501).
+                OpenArgs = null;
+                throw;
+            }
             return default;
         }
 
@@ -53,7 +59,6 @@ namespace Nexus.Core.Services
             try
             {
                 OnScreenOpened(OpenArgs);
-                ScreenOpened?.Invoke(OpenArgs);
             }
             catch
             {
@@ -61,6 +66,16 @@ namespace Nexus.Core.Services
                 IsOpen = false;
                 OpenArgs = null;
                 throw;
+            }
+            // The screen is open: a throwing subscriber must not fail the open or starve the later ones.
+            var opened = ScreenOpened;
+            if (opened != null)
+            {
+                foreach (Action<object> handler in opened.GetInvocationList())
+                {
+                    try { handler(OpenArgs); }
+                    catch (Exception ex) { NexusRuntime.Logger.LogError($"[ScreenView] {ScreenName}.ScreenOpened subscriber threw: {ex}"); }
+                }
             }
             return default;
         }

@@ -370,12 +370,15 @@ namespace Nexus.Core
             InvokeTamperHandler(instanceEvent, context);
         }
 
-        /// <summary>Invokes a tamper handler chain, isolating and logging any exception.</summary>
+        /// <summary>Invokes a tamper handler chain, isolating (per subscriber) and logging any exception.</summary>
         public static void InvokeTamperHandler(Action<string> handler, string context)
         {
             if (handler == null) return;
-            try { handler.Invoke(context); }
-            catch (Exception ex) { NexusRuntime.Logger?.LogException(ex); }
+            foreach (Action<string> h in handler.GetInvocationList())
+            {
+                try { h(context); }
+                catch (Exception ex) { NexusRuntime.Logger?.LogException(ex); }
+            }
         }
     }
 }
