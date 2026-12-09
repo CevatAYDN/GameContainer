@@ -2,6 +2,7 @@ using System.Collections;
 using System.Collections.Generic;
 using System.Threading.Tasks;
 using NUnit.Framework;
+using Nexus.Core;
 using Nexus.Core.Services;
 using UnityEngine;
 using UnityEngine.TestTools;
@@ -162,6 +163,28 @@ namespace Nexus.Tests.Runtime
 
             Assert.IsTrue(reopen.Result != null && ReferenceEquals(second, reopen.Result.gameObject));
             AssertReleasedOnly(first);
+        }
+
+        // A duplicate open the manager rejects was logged with LogWarning, which a release player drops: the caller got null with no trace.
+        [UnityTest]
+        public IEnumerator ARejectedDuplicateOpen_IsLoggedInAReleaseBuildToo()
+        {
+            NexusBuild.OverrideForTests(false); // a release player: Log and LogWarning are dropped
+            try
+            {
+                yield return StartManager();
+                var first = _ui.OpenScreenAsync<ProvidedScreen>();
+                var instance = _provider.Create();
+                LogAssert.Expect(LogType.Warning, new System.Text.RegularExpressions.Regex(@"already being opened"));
+
+                var duplicate = _ui.OpenScreenAsync<ProvidedScreen>();
+                yield return Await(duplicate);
+
+                Assert.IsNull(duplicate.Result);
+                yield return Open(instance, first);
+                LogAssert.NoUnexpectedReceived();
+            }
+            finally { NexusBuild.OverrideForTests(null); }
         }
 
         // UnregisterScreenPrefab had no test (#198): after it the screen loads through the asset provider again, not

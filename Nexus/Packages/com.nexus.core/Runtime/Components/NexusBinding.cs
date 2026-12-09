@@ -135,7 +135,7 @@ namespace Nexus.Core.Components
                         var selfComponents = GetComponents<MonoBehaviour>();
                         for (int i = 0; i < selfComponents.Length; i++)
                         {
-                            if (selfComponents[i] != null && selfComponents[i] != this)
+                            if (selfComponents[i] != null && selfComponents[i] != this && !ContextInstantiateExtensions.InjectsItself(selfComponents[i]))
                                 container.Inject(selfComponents[i]);
                         }
                         break;
@@ -144,7 +144,7 @@ namespace Nexus.Core.Components
                         var childComponents = GetComponentsInChildren<MonoBehaviour>(includeInactive: true);
                         for (int i = 0; i < childComponents.Length; i++)
                         {
-                            if (childComponents[i] != null && childComponents[i].gameObject != gameObject)
+                            if (childComponents[i] != null && childComponents[i].gameObject != gameObject && !ContextInstantiateExtensions.InjectsItself(childComponents[i]))
                                 container.Inject(childComponents[i]);
                         }
                         break;
@@ -153,7 +153,7 @@ namespace Nexus.Core.Components
                         var allComponents = GetComponentsInChildren<MonoBehaviour>(includeInactive: true);
                         for (int i = 0; i < allComponents.Length; i++)
                         {
-                            if (allComponents[i] != null && allComponents[i] != this)
+                            if (allComponents[i] != null && allComponents[i] != this && !ContextInstantiateExtensions.InjectsItself(allComponents[i]))
                                 container.Inject(allComponents[i]);
                         }
                         break;

@@ -79,6 +79,13 @@ namespace NexusBench
     /// <summary>Second screen type so stack-order tests can open two distinct screens.</summary>
     public sealed class SvcScreenViewB : ScreenView { }
 
+    /// <summary>Screen whose open and close hooks throw (UI2).</summary>
+    public sealed class SvcThrowingScreen : ScreenView
+    {
+        protected override void OnScreenOpened(object args) => throw new InvalidOperationException("opened hook");
+        protected override void OnScreenClosed() => throw new InvalidOperationException("closed hook");
+    }
+
     public sealed class SvcScreenProvider : IUIAssetProvider
     {
         public int InstantiateCount;
@@ -1071,6 +1078,8 @@ namespace NexusBench
             {
                 var provider = new SvcScreenProvider();
                 ctx.Context.Container.BindInstance<IUIAssetProvider>(provider);
+                var uiLogger = new SvcLoggerRecorder();
+                ctx.Context.Container.BindInstance<ILoggerService>(uiLogger);
                 ctx.Context.Container.Bind<IUIManager, UIManager>(isSingleton: true);
                 var ui = ctx.Context.Resolve<IUIManager>() as UIManager;
                 ui.InitializeAsync(default).GetAwaiter().GetResult();
@@ -1105,7 +1114,16 @@ namespace NexusBench
                     Thread.Sleep(5);
                 }
                 bool pending = ui.PendingScreenCount == 1;
+                // a release player's logger drops LogWarning: the rejection must still reach Unity's log (UI3)
+                uiLogger.IsEnabled = false;
+                var dupWarnings = new List<string>();
+                Action<string, string> dupListen = (level, text) => { if (level == "Warning") dupWarnings.Add(text); };
+                UnityEngine.Debug.Logged += dupListen;
                 var dup = ui.OpenScreenAsync<SvcScreenViewB>().GetAwaiter().GetResult();
+                UnityEngine.Debug.Logged -= dupListen;
+                uiLogger.IsEnabled = true;
+                bool dupWarned = dupWarnings.Exists(t => t.Contains("already being opened"));
+                Check("U2r. Release_Logger_Duplicate_Open_Still_Reaches_Unity_Log", dupWarned, $"unityWarnings={dupWarnings.Count}");
                 bool rejected = dup == null;
                 provider.CreateWindow();
                 var opened1 = t1.GetAwaiter().GetResult();
@@ -1114,6 +1132,24 @@ namespace NexusBench
                 Check("U2. Concurrent_Open_Rejects_Duplicate", pending && rejected && single,
                     $"pending={pending} rejected={rejected} instantiated={provider.InstantiateCount} openCount={ui.OpenScreenCount}");
                 ui.CloseScreenAsync<SvcScreenViewB>().GetAwaiter().GetResult();
+
+                // U2c (UI2): a throwing close hook still raises ScreenClosed, clears the payload and is logged as an error;
+                // a throwing open hook leaves the screen not open.
+                var throwingGo = new GameObject("throwing");
+                throwingGo.SetActive(false);
+                var throwing = throwingGo.AddComponent<SvcThrowingScreen>();
+                int closedEvents = 0;
+                throwing.ScreenClosed += () => closedEvents++;
+                bool closeThrew = false;
+                throwing.OnOpeningAsync("payload", default).GetAwaiter().GetResult();
+                bool openThrew = false;
+                try { throwing.OnOpenedAsync(default).GetAwaiter().GetResult(); } catch (InvalidOperationException) { openThrew = true; }
+                bool openClean = openThrew && !throwing.IsOpen && throwing.OpenArgs == null;
+                throwing.OnOpeningAsync("payload", default).GetAwaiter().GetResult();
+                try { throwing.OnClosedAsync(default).GetAwaiter().GetResult(); } catch (InvalidOperationException) { closeThrew = true; }
+                Check("U2c. Throwing_Screen_Hooks_Leave_Clean_State", openClean && !closeThrew && closedEvents == 1
+                    && throwing.OpenArgs == null && uiLogger.Messages.Exists(t => t.Contains("closed hook")),
+                    $"openClean={openClean} closeThrew={closeThrew} closed={closedEvents} args={throwing.OpenArgs} errors={uiLogger.Messages.Count}");
 
                 // U3: CloseTopScreen closes the most recently opened screen.
                 ui.OpenScreenAsync<SvcScreenView>().GetAwaiter().GetResult();

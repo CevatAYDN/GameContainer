@@ -10,7 +10,8 @@ namespace Nexus.Core
     /// Awake and OnEnable deferred until every component in the clone's hierarchy (inactive children
     /// included) has received its <c>[Inject]</c> members. Self-managing components are left alone:
     /// a <see cref="NexusBehaviour"/> with <see cref="NexusBehaviour.AutoInject"/> injects itself when
-    /// its own context is available, and a <see cref="NexusBinding"/> on the hierarchy is marked as
+    /// its own context is available, a <see cref="View"/> is injected by its context's ViewBinder when it
+    /// registers, and a <see cref="NexusBinding"/> on the hierarchy is marked as
     /// handled so it does not inject its targets a second time.
     /// </summary>
     public static class ContextInstantiateExtensions
@@ -26,10 +27,18 @@ namespace Nexus.Core
                 var behaviour = behaviours[i];
                 if (behaviour == null) continue; // missing script
                 if (behaviour is NexusBinding binding) { binding.MarkInjected(); continue; }
-                if (behaviour is NexusBehaviour nexusBehaviour && nexusBehaviour.AutoInject) continue;
+                if (InjectsItself(behaviour)) continue;
                 container.Inject(behaviour);
             }
         }
+
+        /// <summary>
+        /// True for a component that has its own injector: a <see cref="View"/> is injected by the ViewBinder
+        /// when its OnEnable registers it, an AutoInject <see cref="NexusBehaviour"/> injects itself. Whoever
+        /// injects a hierarchy (this class, a <see cref="NexusBinding"/>) leaves these out so [PostConstruct] runs once.
+        /// </summary>
+        internal static bool InjectsItself(MonoBehaviour behaviour)
+            => behaviour is View || (behaviour is NexusBehaviour nexusBehaviour && nexusBehaviour.AutoInject);
 
         /// <summary>Injects every MonoBehaviour on <paramref name="gameObject"/> and its children through the context's container.</summary>
         public static void InjectGameObject(this IContext context, GameObject gameObject)

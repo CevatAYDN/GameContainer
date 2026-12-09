@@ -50,8 +50,18 @@ namespace Nexus.Core.Services
         public ValueTask OnOpenedAsync(CancellationToken ct)
         {
             IsOpen = true;
-            OnScreenOpened(OpenArgs);
-            ScreenOpened?.Invoke(OpenArgs);
+            try
+            {
+                OnScreenOpened(OpenArgs);
+                ScreenOpened?.Invoke(OpenArgs);
+            }
+            catch
+            {
+                // The open fails (UIManager logs it and pools or releases the screen): it must not stay open with its payload.
+                IsOpen = false;
+                OpenArgs = null;
+                throw;
+            }
             return default;
         }
 
@@ -63,9 +73,13 @@ namespace Nexus.Core.Services
 
         public ValueTask OnClosedAsync(CancellationToken ct)
         {
+            // A close always completes: the hook and the event (the mediator's cleanup) each run, a failure is logged
+            // in every build, and the payload is cleared so a pooled screen keeps none.
             IsOpen = false;
-            OnScreenClosed();
-            ScreenClosed?.Invoke();
+            try { OnScreenClosed(); }
+            catch (Exception ex) { NexusRuntime.Logger.LogError($"[ScreenView] {ScreenName}.OnScreenClosed threw: {ex}"); }
+            try { ScreenClosed?.Invoke(); }
+            catch (Exception ex) { NexusRuntime.Logger.LogError($"[ScreenView] {ScreenName}.ScreenClosed subscriber threw: {ex}"); }
             OpenArgs = null;
             return default;
         }

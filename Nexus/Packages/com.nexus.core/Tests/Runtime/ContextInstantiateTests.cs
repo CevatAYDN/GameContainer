@@ -1,9 +1,11 @@
+using System.Collections;
 using System.Collections.Generic;
 using System.Threading.Tasks;
 using Nexus.Core;
 using Nexus.Core.Components;
 using NUnit.Framework;
 using UnityEngine;
+using UnityEngine.TestTools;
 
 namespace Nexus.Tests.Runtime
 {
@@ -18,6 +20,22 @@ namespace Nexus.Tests.Runtime
         [System.NonSerialized] public bool DependencyWasSetInAwake;
         [System.NonSerialized] public int PostConstructCalls;
         private void Awake() { AwakeRan = true; DependencyWasSetInAwake = Dependency != null; }
+        [PostConstruct] public void Ready() => PostConstructCalls++;
+    }
+
+    /// <summary>A view with no mediator: the ViewBinder injects it when its OnEnable registers it (Strange-style rule: the binder injects views before Bind).</summary>
+    public sealed class InstantiateViewProbe : View
+    {
+        [Inject] public InstantiateProbeDependency Dependency { get; set; }
+        [System.NonSerialized] public int PostConstructCalls;
+        [PostConstruct] public void Ready() => PostConstructCalls++;
+    }
+
+    /// <summary>A NexusBehaviour with AutoInject injects itself once its context is available.</summary>
+    public sealed class InstantiateBehaviourProbe : NexusBehaviour
+    {
+        [Inject] public InstantiateProbeDependency Dependency { get; set; }
+        [System.NonSerialized] public int PostConstructCalls;
         [PostConstruct] public void Ready() => PostConstructCalls++;
     }
 
@@ -37,6 +55,7 @@ namespace Nexus.Tests.Runtime
         {
             foreach (var go in _objects) if (go != null) Object.DestroyImmediate(go);
             _objects.Clear();
+            Tests.ScreenStackTests.Cleanup();
         }
 
         private GameObject BuildTemplate()
@@ -105,6 +124,68 @@ namespace Nexus.Tests.Runtime
                 Assert.That(root.PostConstructCalls, Is.EqualTo(1), "the binding's Awake must not inject the hierarchy again");
             }
             finally { context.Dispose(); }
+        }
+
+        private static IEnumerator StartRoot(System.Action<Root> ready)
+        {
+            var root = Tests.ScreenStackTests.CreateRoot("ViewInjectionScope", null, b => b.BindInstance<InstantiateProbeDependency>(new InstantiateProbeDependency()));
+            yield return Tests.ScreenStackTests.WaitUntil(() => root.IsInitialized, "the context did not start");
+            ready(root);
+        }
+
+        // Instantiate injected the view, then its OnEnable registered it and the ViewBinder injected it again: [PostConstruct] ran twice.
+        [UnityTest]
+        public IEnumerator AViewInAClone_RunsItsPostConstructOnce()
+        {
+            Root root = null;
+            yield return StartRoot(r => root = r);
+            var template = Track(new GameObject("view template"));
+            template.AddComponent<InstantiateViewProbe>();
+
+            var clone = Track(root.Context.Instantiate(template));
+            yield return null;
+
+            var view = clone.GetComponent<InstantiateViewProbe>();
+            Assert.That(view.Dependency, Is.Not.Null);
+            Assert.That(view.PostConstructCalls, Is.EqualTo(1), "one injector per object: the ViewBinder injects a view");
+        }
+
+        // The binding's Awake injected the view, then its OnEnable registered it and the ViewBinder injected it again.
+        [UnityTest]
+        public IEnumerator AViewNextToANexusBinding_RunsItsPostConstructOnce()
+        {
+            yield return StartRoot(_ => { });
+            var go = Track(new GameObject("binding and view"));
+            go.SetActive(false);
+            var view = go.AddComponent<InstantiateViewProbe>();
+            var binding = go.AddComponent<NexusBinding>();
+            binding.Scope = InjectionScope.Self;
+            binding.Time = InjectionTime.Awake;
+
+            go.SetActive(true);
+            yield return null;
+
+            Assert.That(view.Dependency, Is.Not.Null);
+            Assert.That(view.PostConstructCalls, Is.EqualTo(1), "the binding leaves a view to the ViewBinder");
+        }
+
+        // A NexusBehaviour with AutoInject injects itself; the binding on its object must not inject it again.
+        [UnityTest]
+        public IEnumerator AnAutoInjectBehaviourNextToANexusBinding_RunsItsPostConstructOnce()
+        {
+            yield return StartRoot(_ => { });
+            var go = Track(new GameObject("binding and behaviour"));
+            go.SetActive(false);
+            var behaviour = go.AddComponent<InstantiateBehaviourProbe>();
+            var binding = go.AddComponent<NexusBinding>();
+            binding.Scope = InjectionScope.Self;
+            binding.Time = InjectionTime.Awake;
+
+            go.SetActive(true);
+            yield return null;
+
+            Assert.That(behaviour.Dependency, Is.Not.Null);
+            Assert.That(behaviour.PostConstructCalls, Is.EqualTo(1), "the binding leaves an AutoInject behaviour to itself");
         }
     }
 }

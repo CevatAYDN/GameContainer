@@ -194,7 +194,7 @@ namespace Nexus.Core.Services
                 // 2. Another call is already opening this screen — reject the duplicate.
                 if (_pendingOpens.Contains(key))
                 {
-                    NexusRuntime.Logger?.LogWarning($"[UIManager] Screen '{key}' is already being opened; ignoring duplicate request.");
+                    NexusLog.WarnAlways($"[UIManager] Screen '{key}' is already being opened; ignoring duplicate request.");
                     return null;
                 }
 

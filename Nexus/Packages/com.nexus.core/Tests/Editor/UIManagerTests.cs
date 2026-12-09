@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using System.Reflection;
 using System.Threading.Tasks;
 using UnityEngine;
+using UnityEngine.TestTools;
 using Nexus.Core.Services;
 
 namespace Nexus.Editor.Tests
@@ -27,6 +28,13 @@ namespace Nexus.Editor.Tests
     }
 
     public class OtherTestScreen : ScreenView { }
+
+    /// <summary>A screen whose open and close hooks throw, for the state a failing hook must not leave behind.</summary>
+    public class ThrowingHookScreen : ScreenView
+    {
+        protected override void OnScreenOpened(object args) => throw new System.InvalidOperationException("opened hook");
+        protected override void OnScreenClosed() => throw new System.InvalidOperationException("closed hook");
+    }
 
     public class ReentrantTestScreen : ScreenView
     {
@@ -191,6 +199,50 @@ namespace Nexus.Editor.Tests
             _uiManager.CloseScreenAsync<TestScreenView>().GetAwaiter().GetResult();
 
             Assert.IsTrue(fired);
+        }
+
+        // An inactive object runs no OnEnable, so the screen needs no Root; the lifecycle is driven by hand.
+        private static ThrowingHookScreen NewThrowingScreen()
+        {
+            var go = new GameObject("ThrowingHookScreen");
+            go.SetActive(false);
+            return go.AddComponent<ThrowingHookScreen>();
+        }
+
+        [Test]
+        public void AClosedHookThatThrows_StillRaisesScreenClosed_ClearsTheState_AndIsLogged()
+        {
+            var screen = NewThrowingScreen();
+            try
+            {
+                int closed = 0;
+                screen.ScreenClosed += () => closed++; // the mediator's cleanup hangs here
+                screen.OnOpeningAsync("payload", default).GetAwaiter().GetResult();
+                LogAssert.Expect(LogType.Error, new System.Text.RegularExpressions.Regex(@"OnScreenClosed.*closed hook"));
+
+                screen.OnClosedAsync(default).GetAwaiter().GetResult();
+
+                Assert.AreEqual(1, closed, "ScreenClosed is raised whatever the hook does");
+                Assert.IsNull(screen.OpenArgs, "a pooled screen keeps no payload");
+                Assert.IsFalse(screen.IsOpen);
+            }
+            finally { Object.DestroyImmediate(screen.gameObject); }
+        }
+
+        [Test]
+        public void AnOpenedHookThatThrows_LeavesTheScreenNotOpen_AndThePayloadCleared()
+        {
+            var screen = NewThrowingScreen();
+            try
+            {
+                screen.OnOpeningAsync("payload", default).GetAwaiter().GetResult();
+
+                Assert.Throws<System.InvalidOperationException>(() => screen.OnOpenedAsync(default).GetAwaiter().GetResult());
+
+                Assert.IsFalse(screen.IsOpen, "an open that failed is not open");
+                Assert.IsNull(screen.OpenArgs);
+            }
+            finally { Object.DestroyImmediate(screen.gameObject); }
         }
 
         [Test]
