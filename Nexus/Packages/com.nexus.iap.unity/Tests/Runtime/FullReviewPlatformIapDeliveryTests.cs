@@ -1,4 +1,4 @@
-#if UNITY_INCLUDE_TESTS && NEXUS_UNITY_IAP && NEXUS_FULL_REVIEW_IAP_550
+#if UNITY_INCLUDE_TESTS && NEXUS_UNITY_IAP && NEXUS_FULL_REVIEW_IAP
 using System;
 using System.Collections.Generic;
 using System.Collections.ObjectModel;
@@ -19,7 +19,7 @@ using StoreProductType = UnityEngine.Purchasing.ProductType;
 
 namespace Nexus.Editor.Tests
 {
-    // Compiled with Unity IAP 5.5.0 or newer (the test asmdef's versionDefines, #489). All three SDK services are in-memory replacements.
+    // Compiled wherever Unity IAP is installed, from the package minimum 5.4.4 (the test asmdef's versionDefines, #489). All three SDK services are in-memory replacements.
     public sealed class FullReviewPlatformIapDeliveryTests
     {
         [Test]
