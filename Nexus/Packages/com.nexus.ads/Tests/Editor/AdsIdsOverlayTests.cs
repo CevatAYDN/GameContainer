@@ -142,7 +142,8 @@ namespace Nexus.Editor.Tests
         {
             WriteLocal("rel-key");
             var before = File.ReadAllBytes(_asset);
-            var loaded = AdsSettings.Load();
+            // What AdsSettings.Load does after Resources.Load, on this test's own asset: Load itself would read the host project's (#515).
+            var loaded = AdsIdsFile.OverlayInMemory(Asset);
             Assert.AreEqual("rel-key", loaded.Release.LevelPlay.Android.AppKey);
             Assert.AreEqual("", Asset.Release.LevelPlay.Android.AppKey);
             CollectionAssert.AreEqual(before, File.ReadAllBytes(_asset));
