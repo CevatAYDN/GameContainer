@@ -35,6 +35,7 @@ namespace NexusBench
             Test_BigDouble_PromotedLongView_Reads115As115();
             Test_BigDouble_PromotedLongView_Never_RoundsUp_114_6();
             Test_BigDouble_LargeFraction_IsNotSnappedToAWholeNumber();
+            Test_BigDouble_PromotedLongView_NeverExceedsALargeBalance();
             Test_Inject_PrivateBaseClassMembers();
             Test_PostConstruct_On_DerivedOverride();
             Test_NamedBindings_NoFalseCycle();
@@ -164,6 +165,13 @@ namespace NexusBench
             double sum = (double)(new BigDouble(5e13 + 0.25) + new BigDouble(1L));
             double fraction = sum - 5e13;
             Report("FV503. BigDouble_LargeFraction_IsNotSnappedToAWholeNumber", Math.Abs(fraction - 1.25) < 0.01, $"5e13 + 0.25 + 1 = 5e13 + {fraction}");
+        }
+
+        private static void Test_BigDouble_PromotedLongView_NeverExceedsALargeBalance()
+        {
+            // a 1e-12 tolerance read 999999999999.6 as 1e12: CanAfford(long) said yes to an amount Spend refuses
+            long v = LongViewAfterEarnBig(new BigDouble(999999999999.6));
+            Report("FV504. BigDouble_PromotedLongView_NeverExceedsALargeBalance", v == 999999999999L, $"999999999999.6 reads {v} (expected 999999999999)");
         }
 
         // ── DI metadata across the inheritance chain ──────────────────────────

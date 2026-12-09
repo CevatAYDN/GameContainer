@@ -122,7 +122,7 @@ namespace Nexus.Core
             }
         }
 
-        // shortcut: whole numbers below 2^53 only; the 1e-15 tolerance absorbs the representation error ((double)115 = 114.99999999999999, 1.2e-16) and no real fraction below 5e14. Wider sums keep the mantissa path.
+        // shortcut: whole numbers below 2^53 only. The 1e-15 relative tolerance absorbs the representation error ((double)115 = 114.99999999999999, 1.2e-16); it also takes a fraction smaller than that for whole (0.1 at 1e14, about twice the mantissa's resolution there). Wider sums keep the mantissa path.
         private static bool TryExactInteger(BigDouble v, out double value)
         {
             value = 0;

@@ -826,9 +826,10 @@ namespace Nexus.Core.Services
             if (value >= new BigDouble(long.MaxValue)) return long.MaxValue;
             double number = (double)value;
             if (number >= 9223372036854775808d) return long.MaxValue;
-            // (double)115 reads 114.99999999999999: take the nearest whole number when within 1e-12, else floor (114.6 stays 114).
+            // (double)115 reads 114.99999999999999: take the nearest whole number within the representation error (1e-15 relative), else floor,
+            // so the long view never exceeds the balance Spend checks (1e-12 read 999999999999.6 as 1e12, #504).
             double nearest = Math.Round(number);
-            return Math.Abs(number - nearest) <= nearest * 1e-12 ? (long)nearest : (long)number;
+            return Math.Abs(number - nearest) <= nearest * 1e-15 ? (long)nearest : (long)number;
         }
 
         private void ProjectLegacyLocked(string currencyId, BigDouble value)

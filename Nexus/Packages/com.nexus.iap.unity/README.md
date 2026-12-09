@@ -65,7 +65,7 @@ new order as granted (#381). A later fetch offers it through the recovery delive
 Keep the grant idempotent and let persistence failures propagate at this synchronous
 boundary. Conversely, a successful grant whose store confirmation fails is remembered
 in the current session, so confirmation retries do not grant it again. The adapter also
-writes the transaction id of a granted consumable (a requested purchase whose callback
+writes the transaction id of every granted order, consumable or not (a requested purchase whose callback
 returned, or an `UnrequestedPurchase` handler that returned) to `PlayerPrefs`
 (`nexus.iap.unity.granted`) before it confirms, and removes it when the store confirms the
 order or a purchase fetch no longer lists it (an order the fetch lists but cannot finish yet
