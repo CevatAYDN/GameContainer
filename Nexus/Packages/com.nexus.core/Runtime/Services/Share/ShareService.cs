@@ -1,5 +1,6 @@
 using System;
 using System.IO;
+using System.Runtime.InteropServices;
 using UnityEngine;
 using UnityEngine.Scripting;
 
@@ -8,7 +9,8 @@ namespace Nexus.Core.Services
     /// <summary>
     /// The platform share sheet (#134). On Android an <c>ACTION_SEND</c> intent goes through the chooser; a file
     /// travels as a <c>content://</c> URI from the package's <c>NexusShare.androidlib</c> provider, because a
-    /// <c>file://</c> URI throws <c>FileUriExposedException</c> from Android 7 on.
+    /// <c>file://</c> URI throws <c>FileUriExposedException</c> from Android 7 on. On iOS the plugin's
+    /// <c>NexusShare.mm</c> presents a <c>UIActivityViewController</c> (#463).
     /// </summary>
     [Preserve]
     public class ShareService : NexusService<IShareService>, IShareService
@@ -26,6 +28,8 @@ namespace Nexus.Core.Services
             {
                 using (intent.Call<AndroidJavaObject>("putExtra", "android.intent.extra.TEXT", text)) { }
             });
+#elif UNITY_IOS && !UNITY_EDITOR
+            return PresentOnIos(() => NexusShareText(text), "ShareText");
 #else
             return NotShared($"ShareText ({text.Length} characters, '{title}')");
 #endif
@@ -58,10 +62,38 @@ namespace Nexus.Core.Services
                     intent.Call("setClipData", clip);
                 }
             });
+#elif UNITY_IOS && !UNITY_EDITOR
+            if (!IosShareRules.IsInAllowedFolder(path, Application.persistentDataPath, Application.temporaryCachePath))
+            {
+                NexusLog.WarnAlways($"[ShareService] ShareFile: {path} is outside the persistent data and temporary cache folders; nothing was shared.");
+                return false;
+            }
+            return PresentOnIos(() => NexusShareFile(path), "ShareFile");
 #else
             return NotShared($"ShareFile ({path}, {mimeType}, '{title}')");
 #endif
         }
+
+#if UNITY_IOS && !UNITY_EDITOR
+        // NexusShare.mm: presents a UIActivityViewController on the main thread, anchored for iPad; the file's type comes
+        // from its extension, so the MIME type and the title are not used on iOS.
+        [DllImport("__Internal", EntryPoint = "NexusShareText")] private static extern int NexusShareText(string text);
+        [DllImport("__Internal", EntryPoint = "NexusShareFile")] private static extern int NexusShareFile(string path);
+
+        private static bool PresentOnIos(Func<int> present, string call)
+        {
+            try
+            {
+                if (present() != 0) return true;
+                NexusLog.WarnAlways($"[ShareService] {call}: the share sheet did not open (no root view controller).");
+            }
+            catch (Exception ex)
+            {
+                NexusLog.WarnAlways($"[ShareService] {call}: the share sheet did not open: {ex.Message}");
+            }
+            return false;
+        }
+#endif
 
 #if UNITY_ANDROID && !UNITY_EDITOR
         private static bool StartChooser(string mimeType, string title, Action<AndroidJavaObject, AndroidJavaObject> fill)
@@ -87,13 +119,13 @@ namespace Nexus.Core.Services
                 return false;
             }
         }
-#else
+#elif !UNITY_IOS || UNITY_EDITOR
         private static bool NotShared(string call)
         {
 #if UNITY_EDITOR
             NexusRuntime.Logger?.Log($"[ShareService] {call}: editor preview, no share sheet.");
 #else
-            NexusLog.WarnAlways($"[ShareService] {call}: sharing is implemented for Android only (#134); nothing was shared.");
+            NexusLog.WarnAlways($"[ShareService] {call}: sharing is implemented for Android and iOS only (#134, #463); nothing was shared.");
 #endif
             return false;
         }

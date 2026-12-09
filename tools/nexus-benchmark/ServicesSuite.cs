@@ -1378,7 +1378,7 @@ namespace NexusBench
                 bool textShared = share.ShareText("My score: 120", "Share");
                 bool fileShared = share.ShareFile(existing, "text/plain", "Share");
                 Check("SH2. Sharing_OnAPlatformWithoutIt_ReturnsFalse_AndWarnsForEachCall",
-                    !textShared && !fileShared && logger.Messages.Count == 2 && logger.Messages.TrueForAll(m => m.Contains("Android only")),
+                    !textShared && !fileShared && logger.Messages.Count == 2 && logger.Messages.TrueForAll(m => m.Contains("nothing was shared")),
                     $"text={textShared} file={fileShared} log=[{string.Join(" | ", logger.Messages)}]");
             }
             finally

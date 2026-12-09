@@ -1,8 +1,8 @@
 namespace Nexus.Core.Services
 {
     /// <summary>
-    /// Hands a text or a file to the platform's share sheet (#134). Android only for now: elsewhere a call
-    /// shares nothing and returns false.
+    /// Hands a text or a file to the platform's share sheet (#134). Android (<c>ACTION_SEND</c>) and iOS
+    /// (<c>UIActivityViewController</c>, #463); elsewhere a call shares nothing and returns false.
     /// </summary>
     public interface IShareService
     {
