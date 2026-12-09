@@ -221,6 +221,28 @@ namespace Nexus.Editor.Tests
             Assert.That(store.Initializes, Is.EqualTo(2), "a started store set again starts again, as before");
         }
 
+        // #467 review: an Initialize that threw left the start running for ever, so setting the same store again did nothing
+        [Test]
+        public void AStoreWhoseStartThrows_IsNotLeftStarting_AndCanBeStartedAgain()
+        {
+            using var iap = new IapService();
+            var store = new ThrowingStoreAdapter();
+
+            Assert.Throws<InvalidOperationException>(() => iap.SetStoreAdapter(store));
+            Assert.That(iap.IsStoreStarting, Is.False);
+            Assert.Throws<InvalidOperationException>(() => iap.SetStoreAdapter(store));
+            Assert.That(store.Initializes, Is.EqualTo(2), "a retry starts the store again");
+        }
+
+        private sealed class ThrowingStoreAdapter : IIapStoreAdapter
+        {
+            public int Initializes;
+            public void Initialize(List<ProductDefinition> products, Action<bool> onInitialized) { Initializes++; throw new InvalidOperationException("no billing"); }
+            public void Purchase(string productId, Action<bool, string> onComplete) => onComplete?.Invoke(false, "unavailable");
+            public void Restore(Action<bool> onComplete) => onComplete?.Invoke(false);
+            public bool IsOwned(string productId) => false;
+        }
+
         [Test]
         public void ALateAnswerOfAReplacedStore_DoesNotEndTheNewStart()
         {

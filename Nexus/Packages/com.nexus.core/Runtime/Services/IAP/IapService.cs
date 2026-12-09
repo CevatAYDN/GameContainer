@@ -152,20 +152,29 @@ namespace Nexus.Core.Services
             // (e.g. invoke the callback synchronously), and holding the lock across that
             // would deadlock any other caller.
             bool returned = false; // under _adapterLock: an answer inside Initialize is seen by the caller, no event needed
-            toInitialize?.Initialize(productList, (success) =>
+            try
             {
-                bool ended = false;
-                // a late answer of a replaced adapter does not mark the current one
-                lock (_adapterLock)
+                toInitialize?.Initialize(productList, (success) =>
                 {
-                    if (ReferenceEquals(_adapter, toInitialize)) _startedAdapter = success ? toInitialize : null;
-                    if (ReferenceEquals(_startingAdapter, toInitialize)) { _startingAdapter = null; ended = returned; }
-                }
-                // a store that did not start is a failure: every build's log names it (#164)
-                if (success) NexusRuntime.Logger?.Log("[IapService] Store adapter initialized: True");
-                else NexusLog.WarnAlways("[IapService] Store adapter initialized: False");
-                if (ended) StoreChanged?.Invoke();
-            });
+                    bool ended = false;
+                    // a late answer of a replaced adapter does not mark the current one
+                    lock (_adapterLock)
+                    {
+                        if (ReferenceEquals(_adapter, toInitialize)) _startedAdapter = success ? toInitialize : null;
+                        if (ReferenceEquals(_startingAdapter, toInitialize)) { _startingAdapter = null; ended = returned; }
+                    }
+                    // a store that did not start is a failure: every build's log names it (#164)
+                    if (success) NexusRuntime.Logger?.Log("[IapService] Store adapter initialized: True");
+                    else NexusLog.WarnAlways("[IapService] Store adapter initialized: False");
+                    if (ended) StoreChanged?.Invoke();
+                });
+            }
+            catch
+            {
+                // a start that threw is over: left starting, the same adapter could never be started again
+                lock (_adapterLock) { if (ReferenceEquals(_startingAdapter, toInitialize)) _startingAdapter = null; }
+                throw;
+            }
             lock (_adapterLock) returned = true;
         }
 
