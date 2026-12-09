@@ -702,6 +702,47 @@ namespace Nexus.Editor.Tests
             }
         }
 
+#if UNITY_EDITOR
+        [Test]
+#endif
+        // #450: a flush rewrites only the receipt wallets that changed since their last successful write.
+        public void OrdinaryEarnOfAnotherCurrency_DoesNotReencodeAReceiptWallet_AtAnyReceiptCount()
+        {
+            var measured = new List<long>();
+            foreach (int count in new[] { 100, 2000 })
+            {
+                var store = new InMemoryPlayerPrefsService();
+                using var economy = new EconomyService { PlayerPrefsService = store };
+                for (int i = 0; i < count; i++) economy.EarnOnce("gems", 1, "receipt-" + i);
+                economy.Earn("coin", 1);
+                economy.Earn("coin", 1); // warm up the flush path
+                long before = GC.GetAllocatedBytesForCurrentThread();
+                economy.Earn("coin", 1);
+                long bytes = GC.GetAllocatedBytesForCurrentThread() - before;
+                Console.WriteLine($"[#450] gems receipts={count}: an Earn of coin allocated {bytes} B");
+                measured.Add(bytes);
+            }
+            Require(measured[1] <= measured[0] + 1024 && measured[1] <= 4096,
+                $"a flush after an Earn of another currency must not depend on the receipt count: 100 receipts {measured[0]} B, 2000 receipts {measured[1]} B");
+        }
+
+#if UNITY_EDITOR
+        [Test]
+#endif
+        public void ReceiptWalletChangedAfterItsLastWrite_IsRewrittenByTheNextFlush_EvenAfterAFailedFlush()
+        {
+            var store = new InMemoryPlayerPrefsService();
+            using var economy = new EconomyService { PlayerPrefsService = store };
+            for (int i = 0; i < 10; i++) economy.EarnOnce("gems", 1, "receipt-" + i);
+            economy.Earn("coin", 1);
+            store.FailNextSaves(1);
+            economy.Earn("gems", 5); // its flush fails: the wallet stays dirty
+            economy.Earn("coin", 1); // a flush for another currency must write it
+            using var reopened = new EconomyService { PlayerPrefsService = store.Reopen() };
+            Require(reopened.GetBalance("gems") == 15 && reopened.GetBalance("coin") == 2 && !reopened.EarnOnce("gems", 1, "receipt-3"),
+                $"the changed wallet and its receipts must be durable after the next flush: gems={reopened.GetBalance("gems")}, coin={reopened.GetBalance("coin")}; expected 15/2.");
+        }
+
         private static void ExpectIO(Action action) => Expect<IOException>(action);
 
         private static void Expect<T>(Action action) where T : Exception

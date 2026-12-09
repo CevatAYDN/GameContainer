@@ -175,6 +175,31 @@ namespace Nexus.Core.Services
         // IDs are retained for the save's lifetime; pruning would permit old receipts to pay again.
         private readonly Dictionary<string, HashSet<string>> _receiptIds = new(StringComparer.Ordinal);
         private readonly Dictionary<string, EconomyWalletCodec.ReceiptTail> _walletTails = new(StringComparer.Ordinal); // #450
+        // Under _balanceLock (#450): what the last confirmed write of each receipt wallet held. A flush skips a wallet whose balance,
+        // receipt set (same object, same size: receipts only grow) and store are unchanged; an import's reload replaces the set,
+        // and a write that was not confirmed is never recorded, so either way the next flush writes it again.
+        private readonly Dictionary<string, WalletWritten> _walletsWritten = new(StringComparer.Ordinal);
+
+        private readonly struct WalletWritten
+        {
+            public readonly IPlayerPrefsService Store;
+            public readonly HashSet<string> Receipts;
+            public readonly int Count;
+            public readonly bool IsBig;
+            public readonly long Long;
+            public readonly BigDouble Big;
+            public WalletWritten(IPlayerPrefsService store, HashSet<string> receipts, bool isBig, long l, BigDouble big)
+            { Store = store; Receipts = receipts; Count = receipts.Count; IsBig = isBig; Long = l; Big = big; }
+            public bool Matches(in WalletWritten now) => ReferenceEquals(Store, now.Store) && ReferenceEquals(Receipts, now.Receipts)
+                && Count == now.Count && IsBig == now.IsBig && Long == now.Long && Big.Equals(now.Big);
+        }
+
+        private WalletWritten WalletStateLocked(string currencyId, IPlayerPrefsService store, HashSet<string> receipts)
+        {
+            bool isBig = _bigBalances.TryGetValue(currencyId, out var big);
+            long l = !isBig && _balances.TryGetValue(currencyId, out var value) ? value.Value : 0;
+            return new WalletWritten(store, receipts, isBig, l, isBig ? big.Value : default);
+        }
         // Under _balanceLock: receipt earnings whose network notification waits for the durable commit (#448).
         // A failed commit keeps them; the next confirmed commit of the currency sends them. Dispose drops them (RAM is gone too).
         private readonly Dictionary<string, List<PendingEarnNotice>> _pendingEarnNotices = new(StringComparer.Ordinal);
@@ -433,6 +458,7 @@ namespace Nexus.Core.Services
         {
             // Detach the notices in the same lock as the staging write: exactly the receipts in the written payload.
             List<PendingEarnNotice> due = null;
+            WalletWritten state;
             lock (_balanceLock)
             using (store.HoldImports())
             {
@@ -442,6 +468,7 @@ namespace Nexus.Core.Services
                 if (!_receiptIds.ContainsKey(currencyId))
                     throw new IOException("[Economy] The wallet of '" + currencyId + "' was replaced by an import that cannot be decoded; the earn was not kept.");
                 WriteReceiptBalanceLocked(currencyId, store, _receiptIds[currencyId]);
+                state = WalletStateLocked(currencyId, store, _receiptIds[currencyId]);
                 if (_pendingEarnNotices.TryGetValue(currencyId, out due)) _pendingEarnNotices.Remove(currencyId);
             }
             try
@@ -463,6 +490,7 @@ namespace Nexus.Core.Services
                     }
                 throw;
             }
+            lock (_balanceLock) _walletsWritten[currencyId] = state; // confirmed: the next flush skips it unless it changes (#450)
             if (due == null) return;
             foreach (var n in due)
             {
@@ -910,6 +938,7 @@ namespace Nexus.Core.Services
             var store = Store;
             if (store == null) return;
             var keys = new List<string>();
+            List<KeyValuePair<string, WalletWritten>> written = null;
             lock (_balanceLock)
             using (store.HoldImports()) // no import commits between the drain and the writes below (#505)
             {
@@ -922,8 +951,7 @@ namespace Nexus.Core.Services
                     {
                         if (_receiptIds.TryGetValue(kvp.Key, out var receipts))
                         {
-                            WriteReceiptBalanceLocked(kvp.Key, store, receipts);
-                            keys.Add(EconomyWalletCodec.Key(kvp.Key));
+                            FlushReceiptWalletLocked(kvp.Key, store, receipts, keys, ref written);
                         }
                         else
                         {
@@ -937,8 +965,7 @@ namespace Nexus.Core.Services
                 {
                     if (_receiptIds.TryGetValue(kvp.Key, out var receipts))
                     {
-                        WriteReceiptBalanceLocked(kvp.Key, store, receipts);
-                        keys.Add(EconomyWalletCodec.Key(kvp.Key));
+                        FlushReceiptWalletLocked(kvp.Key, store, receipts, keys, ref written);
                         continue;
                     }
                     string bigKey = BigKeyPrefix + kvp.Key;
@@ -957,6 +984,20 @@ namespace Nexus.Core.Services
             // Flush outside the lock (may hit disk) — mirrors ProgressionService.PersistNow.
             if (!store.TrySaveKeys(keys))
                 throw new IOException("[Economy] The wallet flush could not write: " + string.Join(", ", keys) + ". The balances stay in memory and the next save retries them.");
+            if (written == null) return;
+            lock (_balanceLock)
+                foreach (var w in written) _walletsWritten[w.Key] = w.Value;
+        }
+
+        // Under _balanceLock. Writes the wallet unless the last confirmed write already held this state (#450).
+        private void FlushReceiptWalletLocked(string currencyId, IPlayerPrefsService store, HashSet<string> receipts,
+            List<string> keys, ref List<KeyValuePair<string, WalletWritten>> written)
+        {
+            WalletWritten now = WalletStateLocked(currencyId, store, receipts);
+            if (_walletsWritten.TryGetValue(currencyId, out var last) && last.Matches(now)) return;
+            WriteReceiptBalanceLocked(currencyId, store, receipts);
+            keys.Add(EconomyWalletCodec.Key(currencyId));
+            (written ??= new List<KeyValuePair<string, WalletWritten>>()).Add(new KeyValuePair<string, WalletWritten>(currencyId, now));
         }
 
         /// <summary>
