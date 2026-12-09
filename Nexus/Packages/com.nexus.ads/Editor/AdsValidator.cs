@@ -321,7 +321,7 @@ namespace Nexus.Ads.Editor
         // play-services-ads). An adapter built on the excluded SDK throws NoClassDefFoundError at LevelPlay's start (#462).
         private static AdsCheck GoogleAdapterCheck(IProjectProbe probe)
         {
-            var spec = System.Text.RegularExpressions.Regex.Match(probe.ProjectFileText(LevelPlayGoogleAdapterFile) ?? "", @"admob-adapter:(\d+(?:\.\d+){1,3})");
+            var spec = System.Text.RegularExpressions.Regex.Match(probe.ProjectFileText(LevelPlayGoogleAdapterFile) ?? "", @"spec=""com\.unity3d\.ads-mediation:admob-adapter:(\d+(?:\.\d+){1,3})");
             if (!spec.Success || !Version.TryParse(spec.Groups[1].Value, out var adapter)) return null;
             string gma = probe.ProjectFileText(GoogleMobileAdsSettingsFile) ?? "";
             bool nextGen = System.Text.RegularExpressions.Regex.IsMatch(gma, @"overrideDefaultGmaAndroidSdk:\s*1\b")
