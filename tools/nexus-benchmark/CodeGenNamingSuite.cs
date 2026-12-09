@@ -228,6 +228,38 @@ namespace NexusBench.NamingLiterals
 }
 ";
 
+        // A game namespace that starts with a Nexus namespace's last segment (Core, Generated, Netcode) binds to Nexus.* inside the binder unless names are global-qualified.
+        private const string TopLevelCoreNamespaceSource = @"
+using System;
+using Nexus.Core;
+namespace Core.Fix
+{
+    public interface IDep { }
+    public sealed class Dep : IDep { }
+    public sealed class CoreInj
+    {
+        [Inject] public IDep D;
+    }
+    public static class Proof
+    {
+        public static void Run()
+        {
+            using var container = new NexusDI { StrictInjection = true };
+            var dep = new Dep();
+            container.BindInstance<IDep>(dep);
+            container.Bind<CoreInj>(Lifetime.Transient);
+            var value = container.Resolve<CoreInj>();
+            if (!ReferenceEquals(value.D, dep))
+                throw new InvalidOperationException(""A type in a top-level Core namespace was not injected."");
+        }
+    }
+}
+";
+
+        private static void Test_Naming_TopLevelCoreNamespace_CompileAndBoot()
+            => RunNamingFixture("CG23. TopLevelCoreNamespace_Compile_And_Boot", "NexusBench.NamingGlobal",
+                TopLevelCoreNamespaceSource, "Core.Fix.CoreInj", "Core.Fix.Proof");
+
         private static void Test_Naming_ArrayRanks_CompileAndBoot()
             => RunNamingFixture("CG17. ArrayRanks_Compile_And_Boot", "NexusBench.NamingArrays",
                 ArrayNamingSource, "NexusBench.NamingArrays.Target", "NexusBench.NamingArrays.Proof");

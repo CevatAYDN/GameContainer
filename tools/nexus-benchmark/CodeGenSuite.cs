@@ -206,6 +206,7 @@ namespace NexusBench
             Test_Naming_KeywordMembers_CompileAndBoot();
             Test_Naming_CacheCollisions_CompileAndBoot();
             Test_Naming_UnicodeSeparators_CompileAndBoot();
+            Test_Naming_TopLevelCoreNamespace_CompileAndBoot();
             // Before CG2: CG2 deletes its stub's file, and an editor binder that names the stub's types no longer compiles.
             Test_Reflection_EditorBinder_SourceGenerator_Agree();
             Test_Generator_Emits_Compiles_And_Boots();
@@ -535,11 +536,11 @@ namespace NexusBench.CG2Source
                 NexusCodeGenerator.GenerateBinder();
                 string source = File.ReadAllText(binderPath);
 
-                bool behaviourSkipped = !source.Contains("RegisterConstructorFactory<NexusBench.CodeGenUnityBehaviour>");
-                bool assetSkipped = !source.Contains("RegisterConstructorFactory<NexusBench.CodeGenUnityAsset>");
-                bool behaviourInjector = source.Contains("RegisterInjector<NexusBench.CodeGenUnityBehaviour>");
-                bool plainFactory = source.Contains("RegisterConstructorFactory<NexusBench.CodeGenTarget>");
-                bool mediatorFactory = source.Contains("RegisterConstructorFactory<NexusBench.CodeGenMediator>");
+                bool behaviourSkipped = !source.Contains("RegisterConstructorFactory<global::NexusBench.CodeGenUnityBehaviour>");
+                bool assetSkipped = !source.Contains("RegisterConstructorFactory<global::NexusBench.CodeGenUnityAsset>");
+                bool behaviourInjector = source.Contains("RegisterInjector<global::NexusBench.CodeGenUnityBehaviour>");
+                bool plainFactory = source.Contains("RegisterConstructorFactory<global::NexusBench.CodeGenTarget>");
+                bool mediatorFactory = source.Contains("RegisterConstructorFactory<global::NexusBench.CodeGenMediator>");
 
                 ok = behaviourSkipped && assetSkipped && behaviourInjector && plainFactory && mediatorFactory;
                 detail = $"behaviourFactorySkipped={behaviourSkipped} assetFactorySkipped={assetSkipped} " +
@@ -576,7 +577,7 @@ namespace NexusBench.CG2Source
                 {
                     var meta = getMetadata.Invoke(null, new object[] { type });
                     string runtime = (string)meta.GetType().GetProperty("ConstructorSignature").GetValue(meta);
-                    var emitted = Regex.Match(source, @"RegisterConstructorFactory<NexusBench\." + type.Name + @">\(.*\), (""[^""\r\n]*"")\);");
+                    var emitted = Regex.Match(source, @"RegisterConstructorFactory<global::NexusBench\." + type.Name + @">\(.*\), (""[^""\r\n]*"")\);");
                     if (!emitted.Success) problems.Add($"{type.Name}: the binder has no constructor factory with parameters");
                     else if (emitted.Groups[1].Value != NexusCodeGenerator.Literal(runtime))
                         problems.Add($"{type.Name}: binder wrote {emitted.Groups[1].Value}, runtime builds {NexusCodeGenerator.Literal(runtime)}");
@@ -759,10 +760,10 @@ public sealed class SdkGlobalIntegration { public SdkGlobalIntegration() { } }
                 string linkXml = File.ReadAllText(Path.Combine(rootDir, "link.xml"));
                 bool editorBinderClean = !binder.Contains(fixtureNamespace);
                 bool editorLinkClean = !linkXml.Contains(fixtureNamespace) && !linkXml.Contains($"fullname=\"{PackageFixtureAssembly}\"");
-                bool editorGameKept = binder.Contains("RegisterConstructorFactory<NexusBench.CodeGenTarget>");
-                bool editorGameFixture = binder.Contains("RegisterConstructorFactory<NexusBench.GameFixture.PackageCtorService>") &&
-                                         binder.Contains("RegisterInjector<NexusBench.GameFixture.PackageInjected>") &&
-                                         binder.Contains("typeof(NexusBench.GameFixture.PackageCommand)") &&
+                bool editorGameKept = binder.Contains("RegisterConstructorFactory<global::NexusBench.CodeGenTarget>");
+                bool editorGameFixture = binder.Contains("RegisterConstructorFactory<global::NexusBench.GameFixture.PackageCtorService>") &&
+                                         binder.Contains("RegisterInjector<global::NexusBench.GameFixture.PackageInjected>") &&
+                                         binder.Contains("typeof(global::NexusBench.GameFixture.PackageCommand)") &&
                                          linkXml.Contains("NexusBench.GameFixture.PackageNetworkSignal");
 
                 string generated = GenerateBinderSource(new Nexus.Generator.NexusBinderGenerator(), "NexusBench.CG6Game", "namespace NexusBench.CG6Game { public sealed class Marker { } }");
@@ -841,7 +842,7 @@ public sealed class SdkLocalIntegration { [Inject] public CodeGenDep Dep; }
                 bool editorExcluded = !NamesInCode(editor, "GameFixture.Sdk.", "SdkGlobal");
                 bool editorListed = editor.Contains(Listed("NexusBench.GameFixture.Sdk.SdkInjected"));
                 bool editorLinkKept = linkXml.Contains("NexusBench.GameFixture.Sdk.SdkInjected");
-                bool editorRestKept = editor.Contains("RegisterConstructorFactory<NexusBench.GameFixture.PackageCtorService>");
+                bool editorRestKept = editor.Contains("RegisterConstructorFactory<global::NexusBench.GameFixture.PackageCtorService>");
 
                 var generator = new Nexus.Generator.NexusBinderGenerator();
                 string referenced = GenerateBinderSource(generator, "NexusBench.CG6Game", "namespace NexusBench.CG6Game { public sealed class Marker { } }");
@@ -1226,24 +1227,24 @@ public sealed class SdkLocalIntegration { [Inject] public CodeGenDep Dep; }
                 }
 
                 string source = File.ReadAllText(binderPath);
-                bool hasTargetFactory = source.Contains("RegisterConstructorFactory<NexusBench.CodeGenTarget>");
-                bool hasMarkedFactory = source.Contains("RegisterConstructorFactory<NexusBench.CodeGenMulti>");
-                bool hasInjector = source.Contains("RegisterInjector<NexusBench.CodeGenInjected>");
-                bool skippedValueParam = !source.Contains("RegisterConstructorFactory<NexusBench.CodeGenSkippedValueParam>");
+                bool hasTargetFactory = source.Contains("RegisterConstructorFactory<global::NexusBench.CodeGenTarget>");
+                bool hasMarkedFactory = source.Contains("RegisterConstructorFactory<global::NexusBench.CodeGenMulti>");
+                bool hasInjector = source.Contains("RegisterInjector<global::NexusBench.CodeGenInjected>");
+                bool skippedValueParam = !source.Contains("RegisterConstructorFactory<global::NexusBench.CodeGenSkippedValueParam>");
                 // Base-class chain walk: a public base with a private [Inject] field IS emittable
                 // (visible declaring+member types) so the derived injector must exist and inject it;
                 // a PRIVATE nested base is NOT referenceable, so the derived injector must be
                 // skipped entirely (all-or-nothing) and the reflection path serves it.
-                bool visibleBaseInjector = source.Contains("RegisterInjector<NexusBench.CodeGenHierarchy.CodeGenDerivedWithVisibleBase>");
-                bool emittableMemberInjector = source.Contains("RegisterInjector<NexusBench.CodeGenHierarchy.CodeGenEmittableMember>");
-                bool nonEmittableInjectorAbsent = !source.Contains("RegisterInjector<NexusBench.CodeGenHierarchy.CodeGenNonEmittableMember>");
-                bool postConstructInjector = source.Contains("RegisterInjector<NexusBench.CodeGenPostConstruct>");
+                bool visibleBaseInjector = source.Contains("RegisterInjector<global::NexusBench.CodeGenHierarchy.CodeGenDerivedWithVisibleBase>");
+                bool emittableMemberInjector = source.Contains("RegisterInjector<global::NexusBench.CodeGenHierarchy.CodeGenEmittableMember>");
+                bool nonEmittableInjectorAbsent = !source.Contains("RegisterInjector<global::NexusBench.CodeGenHierarchy.CodeGenNonEmittableMember>");
+                bool postConstructInjector = source.Contains("RegisterInjector<global::NexusBench.CodeGenPostConstruct>");
                 // Every member resolves through TryResolve with its name; an unbound required member goes to the runtime (#191).
-                bool namedEmitted = source.Contains("di.TryResolve<NexusBench.CodeGenDep>(\"special\")")
-                                    && source.Contains("di.ReportMissingMember(instance, typeof(NexusBench.CodeGenNamed), \"Field\")")
+                bool namedEmitted = source.Contains("di.TryResolve<global::NexusBench.CodeGenDep>(\"special\")")
+                                    && source.Contains("di.ReportMissingMember(instance, typeof(global::NexusBench.CodeGenNamed), \"Field\")")
                                     && !source.Contains("di.Resolve<");
                 // [OptionalInject] mirrors the runtime: an unbound member is left as it is (no report), and the clearer nulls it.
-                bool optionalEmitted = source.Contains("di.TryResolve<NexusBench.CodeGenUnbound>()")
+                bool optionalEmitted = source.Contains("di.TryResolve<global::NexusBench.CodeGenUnbound>()")
                                        && source.Contains("instance.Missing = null;")
                                        && !source.Contains("\"Missing\")");
 
@@ -1844,6 +1845,7 @@ namespace NexusBench.Conditions
     public sealed class UnknownIfType { [Inject] public IDep Dep; }
     public sealed class UnknownCtorOnly { public UnknownCtorOnly(IDep dep) { } }
     internal sealed class InternalInjected { [Inject] public IDep Dep; }
+    internal sealed class InternalCtorOnly { public InternalCtorOnly(IDep dep) { } }
     public sealed class OpenGeneric<T> { [Inject] public IDep Dep; }
     public sealed class ValueCtor { [Inject] public IDep Dep; public ValueCtor(int count) { } }
     public sealed class DefaultCtor { public DefaultCtor(string name = ""main"") { } }
@@ -1922,9 +1924,9 @@ namespace NexusBench.Conditions
                 var code = binder.Split('\n').Where(l => !l.TrimStart().StartsWith("//")).ToArray();
                 string header = string.Join("\n", binder.Split('\n').Where(l => l.StartsWith("//   ")));
 
-                foreach (var emitted in new[] { "RegisterInjector<NexusBench.Conditions.PlainType>", "RegisterConstructorFactory<NexusBench.Conditions.PlainWithUnknownDep>" })
+                foreach (var emitted in new[] { "RegisterInjector<global::NexusBench.Conditions.PlainType>", "RegisterConstructorFactory<global::NexusBench.Conditions.PlainWithUnknownDep>" })
                     if (!code.Any(l => l.Contains(emitted))) problems.Add($"the binder lost {emitted}");
-                if (code.Any(l => l.Contains("RegisterInjector<NexusBench.Conditions.PlainWithUnknownDep>")))
+                if (code.Any(l => l.Contains("RegisterInjector<global::NexusBench.Conditions.PlainWithUnknownDep>")))
                     problems.Add("the injector of a type whose member type has an unknown #if was written");
                 foreach (var left in new[] { "MemberIfType", "UnknownIfType", "UnknownCtorOnly" })
                 {
@@ -1939,6 +1941,11 @@ namespace NexusBench.Conditions
                     problems.Add("the unparsable #if was not logged once: " + string.Join(" | ", warnings));
                 if (!linkXml.Contains("<type fullname=\"NexusBench.Conditions.UnknownCtorOnly\" preserve=\"nothing\"><method name=\".ctor\" /></type>"))
                     problems.Add("link.xml does not keep the constructor the factory no longer calls");
+                // NexusDI resolves a public constructor of an internal class by reflection (#493): link.xml keeps it and the header lists the type.
+                if (!linkXml.Contains("<type fullname=\"NexusBench.Conditions.InternalCtorOnly\" preserve=\"nothing\"><method name=\".ctor\" /></type>"))
+                    problems.Add("link.xml does not keep the constructor of an internal constructor-only type");
+                if (!header.Split('\n').Any(l => l.Contains("NexusBench.Conditions.InternalCtorOnly") && l.Contains("not visible from the binder")))
+                    problems.Add("the header does not list an internal constructor-only type: " + header);
                 foreach (var kept in new[] { "MemberIfType", "UnknownIfType" })
                     if (!linkXml.Contains($"<type fullname=\"NexusBench.Conditions.{kept}\" preserve=\"all\" />")) problems.Add($"link.xml does not keep {kept}");
 
@@ -2014,9 +2021,9 @@ namespace NexusBench.RefGame
                 var code = binder.Split('\n').Where(l => !l.TrimStart().StartsWith("//", StringComparison.Ordinal)).ToArray();
                 string header = string.Join("\n", binder.Split('\n').Where(l => l.StartsWith("//   ")));
 
-                if (!code.Any(l => l.Contains("RegisterConstructorFactory<NexusBench.RefGame.Panel>")))
+                if (!code.Any(l => l.Contains("RegisterConstructorFactory<global::NexusBench.RefGame.Panel>")))
                     problems.Add("the binder lost the factory of a type whose parameter is in a referenced assembly");
-                if (!code.Any(l => l.Contains("RegisterInjector<NexusBench.RefGame.Keeper>")))
+                if (!code.Any(l => l.Contains("RegisterInjector<global::NexusBench.RefGame.Keeper>")))
                     problems.Add("the binder lost the injector of a type whose member is in a referenced assembly");
                 foreach (var left in new[] { "NexusBench.RefLib.LibWidget", "NexusBench.RefOther.OtherDep" })
                 {

@@ -129,7 +129,7 @@ namespace Nexus.Editor
         {
             if (type == null) return null;
             if (type.ContainsGenericParameters) return null;
-            return s_csharp.GetTypeOutput(new CodeTypeReference(type));
+            return s_csharp.GetTypeOutput(new CodeTypeReference(type, CodeTypeReferenceOptions.GlobalReference));
         }
 
         // Attribute lookups as NexusDI's MetadataCache makes them (GetCustomAttribute inherits through overrides).
@@ -520,6 +520,15 @@ namespace Nexus.Editor
                                 Fallback(type, memberProblem);
                                 if (!linkXmlTypes.Contains(type)) reflectionConstructed.Add(type);
                             }
+                        }
+                        // A constructor-injected class the binder cannot name (internal, or under [BinderExclude]) is still resolved
+                        // through its public constructor by NexusDI's reflection path: link.xml keeps the constructor, the header lists it.
+                        else if (emittable && !hasInject && CanEmitConstructorFactory(type) && !type.IsGenericTypeDefinition
+                            && !type.IsDefined(typeof(System.Runtime.CompilerServices.CompilerGeneratedAttribute), false)
+                            && !linkXmlTypes.Contains(type) && (markedCtorCount == 1 ? markedCtor : publicCtors.Length == 1 ? publicCtors[0] : null)?.GetParameters().Length > 0)
+                        {
+                            Fallback(type, excluded ? BinderExcludedReason : "not visible from the binder (internal or private)");
+                            reflectionConstructed.Add(type);
                         }
                     }
                 }
