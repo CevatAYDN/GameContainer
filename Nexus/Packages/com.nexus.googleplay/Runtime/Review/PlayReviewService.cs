@@ -27,9 +27,10 @@ namespace Nexus.GooglePlay.Review
 
         public async ValueTask<ReviewOutcome> RequestReviewAsync(CancellationToken ct)
         {
-            var prepared = await PlayOperations.Wait(Manager.RequestReviewFlow(), ct);
+            var manager = Manager; // prepare and launch must use the same manager
+            var prepared = await PlayOperations.Wait(manager.RequestReviewFlow(), ct);
             if (!prepared.IsSuccessful) return Report("prepare", prepared.Error);
-            var launched = await PlayOperations.Wait(Manager.LaunchReviewFlow(prepared.GetResult()), ct);
+            var launched = await PlayOperations.Wait(manager.LaunchReviewFlow(prepared.GetResult()), ct);
             return launched.IsSuccessful ? ReviewOutcome.Completed : Report("launch", launched.Error);
         }
 
