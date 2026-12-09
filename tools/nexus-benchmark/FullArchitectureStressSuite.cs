@@ -2922,6 +2922,10 @@ namespace NexusBench
                 long capped = OfflineTimeCalculator.CalculateOfflineSeconds(prefs, key: "quit");
                 prefs.SetLong("quit", now + 3600);
                 long manipulated = OfflineTimeCalculator.CalculateOfflineSeconds(prefs, key: "quit");
+                var consumeStore = new InMemoryPlayerPrefsService();
+                consumeStore.SetLong("quit", now - 5000);
+                long consumedFirst = OfflineTimeCalculator.ConsumeOfflineSeconds(consumeStore, key: "quit");
+                long consumedSecond = OfflineTimeCalculator.ConsumeOfflineSeconds(consumeStore, key: "quit");
 
                 var model = new TestSaveModel();
                 var gsm = new GameSaveManager();
@@ -2935,6 +2939,7 @@ namespace NexusBench
 
                 ok = immediate && pending && flushedOnTick && forced
                     && normal == 5000 && capped == 28800 && manipulated == 0
+                    && consumedFirst == 5000 && consumedSecond == 0
                     && exists && loaded && deleted;
             }
             finally

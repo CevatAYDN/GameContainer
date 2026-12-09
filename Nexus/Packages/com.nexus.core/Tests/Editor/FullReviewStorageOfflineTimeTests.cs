@@ -110,6 +110,32 @@ namespace Nexus.Editor.Tests
                 "A valid saved counter above the current boot counter must keep the documented reboot fallback.");
         }
 
+#if UNITY_EDITOR
+        [Test]
+#endif
+        public void ConsumeOfflineSeconds_SecondCallWithoutAQuit_GrantsNothingMore()
+        {
+            var store = new InMemoryPlayerPrefsService();
+            store.SetLong(TimestampKey, DateTimeOffset.UtcNow.ToUnixTimeSeconds() - 7200);
+            long first = OfflineTimeCalculator.ConsumeOfflineSeconds(store, 3600, TimestampKey);
+            long second = OfflineTimeCalculator.ConsumeOfflineSeconds(store, 3600, TimestampKey);
+            Require(first == 3600 && second == 0,
+                $"A crash before the next quit must not grant the same time again: first={first} (expected 3600), second={second} (expected 0).");
+        }
+
+#if UNITY_EDITOR
+        [Test]
+#endif
+        public void ConsumeOfflineSeconds_UnconfirmedWrite_GrantsNothing()
+        {
+            var store = new InMemoryPlayerPrefsService();
+            store.SetLong(TimestampKey, DateTimeOffset.UtcNow.ToUnixTimeSeconds() - 7200);
+            store.SaveOrThrow();
+            store.FailNextSaves(1);
+            long reward = OfflineTimeCalculator.ConsumeOfflineSeconds(store, 3600, TimestampKey);
+            Require(reward == 0, $"A reward whose consumed mark was not confirmed must not be granted: reward={reward}; expected 0.");
+        }
+
         private static void Require(bool condition, string message)
         {
             if (!condition) throw new InvalidOperationException(message);

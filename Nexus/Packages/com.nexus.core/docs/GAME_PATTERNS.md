@@ -102,8 +102,10 @@ frame that saves (its `EncryptedStorageService` row) is outside such a budget.
       public void Execute(GameResumedSignal signal)
       {
           // Seconds since OfflineTimeCalculator.RecordQuitTimestamp(Save) ran on pause/quit:
-          // 0 when the clock was set back, capped at 8 hours by default.
-          long offlineSeconds = OfflineTimeCalculator.CalculateOfflineSeconds(Save);
+          // 0 when the clock was set back, capped at 8 hours by default. ConsumeOfflineSeconds also
+          // marks them consumed, so a crash before the next quit cannot grant the same time twice
+          // (at-most-once: a kill before the Earn below loses it). Call it once per resume.
+          long offlineSeconds = OfflineTimeCalculator.ConsumeOfflineSeconds(Save);
           // Earn takes a positive amount and throws for zero (#196).
           if (offlineSeconds > 0) Economy.Earn("Coins", CoinsPerSecond * offlineSeconds, "offline");
       }

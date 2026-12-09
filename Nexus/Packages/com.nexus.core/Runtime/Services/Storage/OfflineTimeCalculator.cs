@@ -53,10 +53,33 @@ namespace Nexus.Core.Services
         public static void RecordQuitTimestamp(IPlayerPrefsService storage, string key = DefaultTimestampKey)
         {
             if (storage == null) return;
-            long now = DateTimeOffset.UtcNow.ToUnixTimeSeconds();
-            storage.SetLong(key, now);
-            storage.SetLong(MonotonicKeyFor(key), GetMonotonicMs());
+            WriteTimestamps(storage, key);
             storage.Save();
+        }
+
+        private static void WriteTimestamps(IPlayerPrefsService storage, string key)
+        {
+            storage.SetLong(key, DateTimeOffset.UtcNow.ToUnixTimeSeconds());
+            storage.SetLong(MonotonicKeyFor(key), GetMonotonicMs());
+        }
+
+        /// <summary>
+        /// Calculates the offline seconds as <see cref="CalculateOfflineSeconds"/> does, then marks them consumed: "now" and the
+        /// monotonic tick are written under the same key, so a crash before the next
+        /// <see cref="RecordQuitTimestamp"/> cannot grant the same time again.
+        /// At-most-once: a kill between this call and the game's Earn loses that offline time. Call it once at resume or start
+        /// and grant the result immediately. When the store confirms saves and the mark is not confirmed, nothing is granted
+        /// (0, logged in every build); a store that cannot confirm (<c>CanConfirmSaves</c> false) saves with <see cref="IPlayerPrefsService.Save"/>.
+        /// </summary>
+        public static long ConsumeOfflineSeconds(IPlayerPrefsService storage, long maxOfflineSeconds = 28800L, string key = DefaultTimestampKey)
+        {
+            long seconds = CalculateOfflineSeconds(storage, maxOfflineSeconds, key);
+            if (seconds <= 0) return 0L;
+            WriteTimestamps(storage, key);
+            if (!storage.CanConfirmSaves) { storage.Save(); return seconds; }
+            if (storage.TrySave()) return seconds;
+            NexusLog.WarnAlways($"[OfflineTimeCalculator] The consumed mark under '{key}' was not confirmed: no offline progress is granted.");
+            return 0L;
         }
 
         /// <summary>
