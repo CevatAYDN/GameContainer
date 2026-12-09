@@ -1,7 +1,6 @@
 #if UNITY_IOS
 using System.IO;
 using UnityEditor;
-using UnityEditor.Build;
 using UnityEditor.Callbacks;
 using UnityEditor.iOS.Xcode;
 using UnityEngine;
@@ -26,27 +25,14 @@ namespace Nexus.Ads.LevelPlay.Editor
             if (target != BuildTarget.iOS) return;
 
             string projPath = PBXProject.GetPBXProjectPath(pathToBuiltProject);
-            var proj = new PBXProject();
-            proj.ReadFromFile(projPath);
-            string frameworkGuid = proj.GetUnityFrameworkTargetGuid();
-
-            if (LevelPlayIosLinkerFlags.HasObjC(proj.GetBuildPropertyForAnyConfig(frameworkGuid, "OTHER_LDFLAGS")))
+            string result = LevelPlayIosPbx.EnsureObjC(File.ReadAllText(projPath), out bool added);
+            if (!added)
             {
                 Debug.Log("[Nexus Ads] LevelPlay: UnityFramework already links with -ObjC.");
                 return;
             }
 
-            proj.AddBuildProperty(frameworkGuid, "OTHER_LDFLAGS", LevelPlayIosLinkerFlags.ObjC);
-            proj.WriteToFile(projPath);
-
-            // Read it back: a build that ships without the adapters is the failure this exists to stop.
-            var check = new PBXProject();
-            check.ReadFromFile(projPath);
-            if (!LevelPlayIosLinkerFlags.HasObjC(check.GetBuildPropertyForAnyConfig(check.GetUnityFrameworkTargetGuid(), "OTHER_LDFLAGS")))
-            {
-                throw new BuildFailedException("[Nexus Ads] LevelPlay: could not add -ObjC to UnityFramework's OTHER_LDFLAGS in " + projPath
-                    + ". Without it the linker drops the network adapters and every ad request answers 509 No fill (GameContainer #435).");
-            }
+            File.WriteAllText(projPath, result);
             Debug.Log("[Nexus Ads] LevelPlay: added -ObjC to UnityFramework's OTHER_LDFLAGS so the network adapters stay in the binary (#435).");
         }
     }

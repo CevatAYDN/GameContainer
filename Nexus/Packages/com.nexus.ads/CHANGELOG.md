@@ -10,6 +10,8 @@ packages (`com.nexus.ads.levelplay`, the `Nexus.Ads.AdMob` and `Nexus.Ads.AdMob.
 ## [Unreleased]
 
 ### Fixed
+- **LevelPlay's iOS `-ObjC` write is tested** (issue #435, `com.nexus.ads.levelplay`; the issue stays open: no Xcode build). The post-process's PBXProject write and read-back moved to `LevelPlayIosPbx` (iOS target only, like the post-process); `LevelPlayIosPbxTests.ObjCIsAddedOnceToUnityFramework_AndASecondRunLeavesTheProjectAsItIs` runs it on a sample `project.pbxproj`. In the LevelPlay proof project with `-buildTarget iOS`: red with the write disabled 1 / 0 / 1, green with the iOS rule tests 11 / 11 (Unity 6000.6.8f1).
+
 - **A throwing consent callback or subscriber no longer hides the player's answer** (issue #510). `GameConsentFlow` and `UmpConsentFlow` ran the close or completion callback before `Changed`, `ConsentAnswerStore.Write` raised `Changed` before applying the answer, and `GameConsent` raised `AnswerChanged` before it built the flow; one throw skipped the rest, so the US privacy signal could miss an answer. Each subscriber and callback now runs alone and the throw is logged. Harness `FullReviewAdsGameConsentTests` (red `completed boom`, `store boom`); EditMode `GameConsentFlowTests`.
 
 - **No interstitial is loaded while the ad-free entitlement covers the player** (issue #494). `AdController` kept loading them and only refused the show. Rewarded keeps loading, and loading starts when the entitlement ends (the owner's decision of 2026-12-09). Test: harness `AC76` (red before: interstitial loaded while ad-free).
