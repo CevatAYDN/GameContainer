@@ -55,7 +55,7 @@ Default keyboard shortcuts configured in `Runtime/CaptureSettings.cs` and read b
 - **Slow Motion**: `CaptureModeService.Slower()` and `Faster()` step through `SlowMotionSteps` (defaults: `1f`, `0.5f`, `0.25f`, `0.1f`). `Time.fixedDeltaTime` is scaled proportionally alongside `Time.timeScale` so physics simulations remain stable at reduced speeds.
 - **Pause**: `P` sets `Time.timeScale = 0f;` while preserving the target playback speed.
 - **Frame Step**: while paused, `O` advances one frame by briefly restoring `Time.timeScale = Speed;` and re-pausing on the subsequent `Update()` frame.
-- **Restoration**: Closing Capture Mode restores the original `Time.timeScale` and `Time.fixedDeltaTime` captured upon opening.
+- **Restoration**: Closing Capture Mode restores `Time.timeScale` and `Time.fixedDeltaTime` as they were before Capture first changed them (speed, pause). If Capture never changed them, Close leaves what the game set meanwhile.
 
 ## UI Hiding & Markers
 

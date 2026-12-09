@@ -39,6 +39,32 @@ namespace Nexus.Capture.Tests
             return obj;
         }
 
+        // Close wrote back the time scale captured at Open even when Capture never changed it: a game that unpaused
+        // while Capture was open was frozen again.
+        [Test]
+        public void Close_LeavesTheTimeScaleTheGameSet_WhenCaptureNeverChangedIt()
+        {
+            float initialTimeScale = Time.timeScale;
+            float initialFixedDeltaTime = Time.fixedDeltaTime;
+            try
+            {
+                Time.timeScale = 0f;
+                CaptureModeService.Open();
+                Time.timeScale = 1f;
+                Time.fixedDeltaTime = 0.01f;
+
+                CaptureModeService.Close();
+
+                Assert.That(Time.timeScale, Is.EqualTo(1f), "Capture never changed the speed, so Close leaves what the game set.");
+                Assert.That(Time.fixedDeltaTime, Is.EqualTo(0.01f));
+            }
+            finally
+            {
+                Time.timeScale = initialTimeScale;
+                Time.fixedDeltaTime = initialFixedDeltaTime;
+            }
+        }
+
         [Test]
         public void WhileClosed_SpeedPauseUiAndRecording_DoNothing()
         {

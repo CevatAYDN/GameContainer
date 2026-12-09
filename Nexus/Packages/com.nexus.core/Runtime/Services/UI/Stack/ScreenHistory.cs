@@ -176,7 +176,7 @@ namespace Nexus.Core.Services
                 if (TargetFor(_screens[_shown[i].Screen].Layer) == _shown[i].Screen) continue;
                 var hidden = _shown[i];
                 _shown.RemoveAt(i);
-                Track(_screens[hidden.Screen].Hide());
+                Track(hidden.Screen, "Hide", () => _screens[hidden.Screen].Hide());
                 return true;
             }
             for (int i = _entries.Count - 1; i >= 0; i--)
@@ -186,14 +186,22 @@ namespace Nexus.Core.Services
                 int at = IndexOfShown(route.Screen);
                 if (at >= 0 && _shown[at] == route) continue;
                 if (at >= 0) _shown[at] = route; else _shown.Add(route);
-                Track(_screens[route.Screen].Show(route.Args));
+                Track(route.Screen, "Show", () => _screens[route.Screen].Show(route.Args));
                 return true;
             }
             return false;
         }
 
-        private void Track(ValueTask transition)
+        // A screen whose Hide or Show throws is logged and skipped: the loop goes on, so the next screen is still shown.
+        private void Track(Type screen, string call, Func<ValueTask> run)
         {
+            ValueTask transition;
+            try { transition = run(); }
+            catch (Exception ex)
+            {
+                NexusLog.WarnAlways($"[ScreenStack] {screen.Name}.{call} threw: {ex}");
+                return;
+            }
             if (!transition.IsCompletedSuccessfully) _transitions.Add(transition);
         }
 

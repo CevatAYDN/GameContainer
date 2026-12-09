@@ -102,6 +102,35 @@ namespace Nexus.Tests.Runtime
             Assert.AreEqual(0, _ui.OpenScreenCount);
         }
 
+        // A close that arrived while the asset was still loading was ignored: the screen opened and stayed open.
+        [UnityTest]
+        public IEnumerator ACloseDuringALoad_CancelsTheOpen_AndTheScreenGoesBackToTheProvider()
+        {
+            yield return StartManager();
+            var open = _ui.OpenScreenAsync<ProvidedScreen>();
+            yield return Await(_ui.CloseScreenAsync<ProvidedScreen>());
+            var instance = _provider.Create();
+            yield return Open(instance, open);
+
+            Assert.IsNull(open.Result);
+            Assert.IsFalse(_ui.IsScreenOpen<ProvidedScreen>());
+            AssertReleasedOnly(instance);
+        }
+
+        [UnityTest]
+        public IEnumerator ACloseAllDuringALoad_CancelsTheOpen_AndTheScreenGoesBackToTheProvider()
+        {
+            yield return StartManager();
+            var open = _ui.OpenScreenAsync<ProvidedScreen>();
+            yield return Await(_ui.CloseAllAsync());
+            var instance = _provider.Create();
+            yield return Open(instance, open);
+
+            Assert.IsNull(open.Result);
+            Assert.IsFalse(_ui.IsScreenOpen<ProvidedScreen>());
+            AssertReleasedOnly(instance);
+        }
+
         // IUIAssetProvider.ReleaseWindow was never called, so an Addressables provider leaked every instance.
         [UnityTest]
         public IEnumerator ScreensFromTheProvider_GoBackThroughIt_WhenTheManagerIsDisposed()

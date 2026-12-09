@@ -34,16 +34,19 @@ namespace NexusBench
             public bool IsShown;
             public object Args;
             public int Shows, Hides, Backs;
+            public bool ThrowOnShow, ThrowOnHide;
 
             public bool OnBack() { Backs++; return BackHandler(); }
             public ValueTask Show(object args)
             {
                 IsShown = true; Args = args; Shows++; Shown?.Invoke();
+                if (ThrowOnShow) throw new InvalidOperationException("show");
                 return ShowTransition == null ? default : new ValueTask(ShowTransition.Task);
             }
             public ValueTask Hide()
             {
                 IsShown = false; Hides++;
+                if (ThrowOnHide) throw new InvalidOperationException("hide");
                 return HideTransition == null ? default : new ValueTask(HideTransition.Task);
             }
         }
@@ -79,6 +82,7 @@ namespace NexusBench
             failures += AssertPass("SS9. AChildContextsChain_RunsFirstInItsParents_WithoutItsOwnRootBehaviour", ChildChain);
             failures += AssertPass("SS10. ACallFromAShowHandler_KeepsTheTransitionsOfTheCallThatIsRunning", NestedCallTransitions);
             failures += AssertPass("SS11. AThrowingCurrentObserver_StillChangesTheScreens_AndItsExceptionReachesTheCaller", ThrowingCurrentObserver);
+            failures += AssertPass("SS12. AScreenWhoseHideOrShowThrows_DoesNotKeepTheNextScreenFromBeingShown", ThrowingScreenHandler);
 
             if (failures == 0)
                 Console.WriteLine("\n[ScreenStack] ALL SCREEN STACK TESTS PASSED ✓");
@@ -338,6 +342,23 @@ namespace NexusBench
                 & Check(h.Depth == 2 && h.Current.Value.Screen == typeof(Settings), "the history did not hold the pushed screen")
                 & Check(s[typeof(Settings)].Shows == 2 && s[typeof(Settings)].IsShown && !s[typeof(World)].IsShown,
                     "the pushed screen was not shown (Shows=" + s[typeof(Settings)].Shows + ", want 2) or World stayed shown");
+        }
+
+        // A Hide or Show handler that throws must not stop the loop: the next screen is still shown, the stack stays consistent.
+        private static bool ThrowingScreenHandler()
+        {
+            var (h, s) = NewHistory(typeof(World), typeof(Settings));
+            h.ReplaceRoot(typeof(World), null);
+            s[typeof(World)].ThrowOnHide = true;
+            Exception pushFailure = Failure(() => h.Push(typeof(Settings), null));
+            bool ok = Check(pushFailure == null, "the Hide failure reached the caller of Push: " + pushFailure)
+                & Check(h.Depth == 2 && s[typeof(Settings)].IsShown && s[typeof(Settings)].Shows == 1, "the pushed screen was not shown after the other's Hide threw (Shows=" + s[typeof(Settings)].Shows + ")");
+
+            s[typeof(World)].ThrowOnHide = false;
+            s[typeof(Settings)].ThrowOnHide = true;
+            Exception backFailure = Failure(() => h.Back());
+            return ok & Check(backFailure == null, "the Hide failure reached the caller of Back: " + backFailure)
+                & Check(h.Depth == 1 && s[typeof(World)].IsShown && !s[typeof(Settings)].IsShown, "Back left the screen beneath hidden after the popped screen's Hide threw");
         }
 
         private static Exception Failure(Action action)

@@ -108,6 +108,8 @@ namespace Nexus.Core.Services
         // cannot double-instantiate. Guarded by _lock.
         private readonly HashSet<string> _pendingOpens = new();
         private readonly HashSet<string> _pendingCloses = new();
+        // Pending opens a close asked to cancel: the screen is released when its load finishes instead of opening. Guarded by _lock.
+        private readonly HashSet<string> _cancelledOpens = new();
         private readonly object _lock = new();
         private volatile bool _disposed;
 
@@ -220,6 +222,11 @@ namespace Nexus.Core.Services
                     // 3. Instantiate a new instance under the target layer root.
                     screen = await InstantiateScreenAsync<TScreen>(key, layerRoot);
                     if (screen == null) return null;
+                    if (IsOpenCancelled(key))
+                    {
+                        Release(screen);
+                        return null;
+                    }
                     instantiated = true;
                 }
                 else
@@ -251,7 +258,7 @@ namespace Nexus.Core.Services
                 bool registered;
                 lock (_lock)
                 {
-                    registered = !_disposed && screen != null;
+                    registered = !_disposed && screen != null && !_cancelledOpens.Contains(key);
                     if (registered)
                     {
                         _activeScreens[key] = screen;
@@ -276,8 +283,14 @@ namespace Nexus.Core.Services
                 lock (_lock)
                 {
                     _pendingOpens.Remove(key);
+                    _cancelledOpens.Remove(key);
                 }
             }
+        }
+
+        private bool IsOpenCancelled(string key)
+        {
+            lock (_lock) return _cancelledOpens.Contains(key);
         }
 
         public void OpenScreen<TScreen>(object args = null, UILayer layer = UILayer.Screen) where TScreen : ScreenView
@@ -478,8 +491,10 @@ namespace Nexus.Core.Services
             string[] keys;
             lock (_lock)
             {
-                keys = new string[_activeScreens.Count];
-                _activeScreens.Keys.CopyTo(keys, 0);
+                var all = new HashSet<string>(_activeScreens.Keys);
+                all.UnionWith(_pendingOpens);
+                keys = new string[all.Count];
+                all.CopyTo(keys);
             }
             foreach (var key in keys)
                 await CloseScreenCoreAsync(key);
@@ -492,6 +507,8 @@ namespace Nexus.Core.Services
             ScreenView screen;
             lock (_lock)
             {
+                // A screen still loading is not active yet: its open is cancelled and releases it when the load finishes.
+                if (_pendingOpens.Contains(key)) _cancelledOpens.Add(key);
                 if (!_activeScreens.TryGetValue(key, out screen) || screen == null)
                     return;
                 if (!_pendingCloses.Add(key)) return;
@@ -626,6 +643,7 @@ namespace Nexus.Core.Services
                 _pools.Clear();
                 _registeredPrefabs.Clear();
                 _pendingOpens.Clear();
+                _cancelledOpens.Clear();
                 _pendingCloses.Clear();
                 _unpooled.Clear();
             }

@@ -89,8 +89,7 @@ namespace Nexus.Capture
             if (IsOpen) return;
 
             CaptureOverlay.EnsureSubscribed();
-            IsOpen = true;
-            CaptureOriginalTime();
+            IsOpen = true; // time is captured at the first change Capture makes, so Close restores only that
             OpenChanged?.Invoke(true);
             StateChanged?.Invoke();
         }
