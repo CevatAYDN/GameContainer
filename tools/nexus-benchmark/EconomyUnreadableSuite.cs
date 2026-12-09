@@ -40,6 +40,9 @@ namespace NexusBench
             Check(nameof(tests.Import_SpendBeforeTheNotification_IsJudgedAgainstTheImportedBalance), tests.Import_SpendBeforeTheNotification_IsJudgedAgainstTheImportedBalance);
             Check(nameof(tests.Import_EarnBeforeTheNotification_LandsOnTheImportedBalance), tests.Import_EarnBeforeTheNotification_LandsOnTheImportedBalance);
             Check(nameof(tests.Import_ThrottledEarnBeforeTheNotification_IsNotDiscardedByTheNotification), tests.Import_ThrottledEarnBeforeTheNotification_IsNotDiscardedByTheNotification);
+            Check(nameof(tests.Import_WhoseNotificationStartedBeforeTheEconomysFirstSubscription_DoesNotSwallowTheNextImport), tests.Import_WhoseNotificationStartedBeforeTheEconomysFirstSubscription_DoesNotSwallowTheNextImport);
+            Check(nameof(tests.Import_DrainedByALaterSubscriberAfterTheEconomyApplied_DoesNotSwallowTheNextImport), tests.Import_DrainedByALaterSubscriberAfterTheEconomyApplied_DoesNotSwallowTheNextImport);
+            Check(nameof(tests.Import_TwoImportsOfOneKeyBeforeTheFirstNotification_DoNotDiscardAThrottledEarn), tests.Import_TwoImportsOfOneKeyBeforeTheFirstNotification_DoNotDiscardAThrottledEarn);
             Check(nameof(tests.Import_SetBalanceBeforeTheNotification_KeepsTheImportedReceipts), tests.Import_SetBalanceBeforeTheNotification_KeepsTheImportedReceipts);
             Check(nameof(tests.Import_EarnBigOnceBeforeTheNotification_LandsOnTheImportedBalance), tests.Import_EarnBigOnceBeforeTheNotification_LandsOnTheImportedBalance);
             return failures;

@@ -198,11 +198,10 @@ namespace Nexus.Core.Services
         private IPlayerPrefsService _subscribedStore;
         // Counts imports: a prefetch that read before one and stores after it reads again (#505).
         private int _importCount;
-        // Under _balanceLock: keys a drain already applied before their KeyImported arrived; that notification must not re-read the
-        // store over a change made since (a throttled Earn stays in RAM). shortcut: one entry per key, so a second import of the same
-        // key committed before the first one's notification is re-read once more, and a take during the economy's first subscription
-        // can miss an import whose notification had already started; give the store's take a count if either case appears.
-        private readonly HashSet<string> _takenBeforeNotice = new HashSet<string>(StringComparer.Ordinal);
+        // Under _balanceLock: how many imports of a key a drain already applied before their KeyImported arrived (the store returns a
+        // key once per pending import); each such notification must not re-read the store over a change made since (a throttled
+        // Earn stays in RAM).
+        private readonly Dictionary<string, int> _takenBeforeNotice = new Dictionary<string, int>(StringComparer.Ordinal);
         // Under _balanceLock: observables of a currency an undecodable import took out of RAM. They keep their subscribers and
         // rejoin the next valid import, so a listener attached earlier still hears the restored balance (#505).
         private readonly Dictionary<string, SecureObservableLong> _parkedLong = new Dictionary<string, SecureObservableLong>();
@@ -1065,7 +1064,13 @@ namespace Nexus.Core.Services
             lock (_balanceLock)
             {
                 if (_disposed || _disposing) return;
-                if (_takenBeforeNotice.Remove(key)) return;
+                // Takes every pending import, this one included, so none stays in the store for a later drain to count again (#517).
+                ApplyUnannouncedImportsLocked(Store);
+                if (_takenBeforeNotice.TryGetValue(key, out int taken))
+                {
+                    if (taken > 1) _takenBeforeNotice[key] = taken - 1; else _takenBeforeNotice.Remove(key);
+                    return;
+                }
                 discarded = ApplyImportLocked(currencyId);
             }
             if (discarded != null)
@@ -1085,7 +1090,7 @@ namespace Nexus.Core.Services
             {
                 string currencyId = ImportedCurrency(key);
                 if (currencyId == null) continue;
-                if (subscribed) _takenBeforeNotice.Add(key);
+                if (subscribed) { _takenBeforeNotice.TryGetValue(key, out int taken); _takenBeforeNotice[key] = taken + 1; }
                 Interlocked.Increment(ref _importCount);
                 string discarded = ApplyImportLocked(currencyId);
                 if (discarded != null)

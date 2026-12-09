@@ -839,6 +839,108 @@ namespace Nexus.Editor.Tests
 #if UNITY_EDITOR
         [Test]
 #endif
+        // #517: the economy's first touch of the store happens inside a raise that took its delegate snapshot before the economy
+        // subscribed. The drain takes the key, but that raise never calls the economy, so the entry must not swallow the next import.
+        public void Import_WhoseNotificationStartedBeforeTheEconomysFirstSubscription_DoesNotSwallowTheNextImport()
+        {
+            using var files = new Files();
+            Seed(files, false);
+            var inner = files.Open();
+            inner.SetLong(LongKey, 2000);
+            inner.SaveOrThrow();
+            string p2 = inner.ExportEncryptedSaveData(LongKey);
+            inner.SetLong(LongKey, 500);
+            inner.SaveOrThrow();
+            string p1 = inner.ExportEncryptedSaveData(LongKey);
+            inner.SetLong(LongKey, 1000);
+            inner.SaveOrThrow();
+            EconomyService economy = null;
+            bool armed = true;
+            inner.KeyImported += _ => { if (armed) { armed = false; economy.Earn("coin", 7); } };
+            economy = files.Economy(inner);
+            Require(inner.ImportEncryptedSaveData(LongKey, p1), "the first import must succeed");
+            Require(inner.ImportEncryptedSaveData(LongKey, p2), "the second import must succeed");
+            long ram = economy.GetBalance("coin");
+            Require(ram == 2000, $"the second import must reach the economy: ram={ram}; expected 2000.");
+            economy.Earn("coin", 1);
+            long durable = files.Open().GetLong(LongKey, -1);
+            Require(durable == 2001, $"a later flush must not write the old balance over the second import: durable={durable}; expected 2001.");
+        }
+
+#if UNITY_EDITOR
+        [Test]
+#endif
+        // #517: a later subscriber's Earn drains the import after the economy's own handler already applied it; that drain must not
+        // leave a count that makes the economy skip the next import.
+        public void Import_DrainedByALaterSubscriberAfterTheEconomyApplied_DoesNotSwallowTheNextImport()
+        {
+            using var files = new Files();
+            Seed(files, false);
+            var inner = files.Open();
+            inner.SetLong(LongKey, 2000);
+            inner.SaveOrThrow();
+            string p2 = inner.ExportEncryptedSaveData(LongKey);
+            inner.SetLong(LongKey, 500);
+            inner.SaveOrThrow();
+            string p1 = inner.ExportEncryptedSaveData(LongKey);
+            inner.SetLong(LongKey, 1000);
+            inner.SaveOrThrow();
+            var economy = files.Economy(inner);
+            Require(economy.GetBalance("coin") == 1000, "fixture balance"); // subscribed before the handler below
+            bool armed = true;
+            inner.KeyImported += _ => { if (armed) { armed = false; economy.Earn("coin", 7); } };
+            Require(inner.ImportEncryptedSaveData(LongKey, p1), "the first import must succeed");
+            Require(inner.ImportEncryptedSaveData(LongKey, p2), "the second import must succeed");
+            long ram = economy.GetBalance("coin");
+            Require(ram == 2000, $"the second import must reach the economy: ram={ram}; expected 2000.");
+            economy.Earn("coin", 1);
+            long durable = files.Open().GetLong(LongKey, -1);
+            Require(durable == 2001, $"a later flush must not write the old balance over the second import: durable={durable}; expected 2001.");
+        }
+
+#if UNITY_EDITOR
+        [Test]
+#endif
+        // Two imports of one key are both committed (and both blocked in an earlier subscriber) when a throttled Earn drains them; the
+        // two notifications that follow must both skip the key, or the second one re-reads the store over the Earn.
+        public void Import_TwoImportsOfOneKeyBeforeTheFirstNotification_DoNotDiscardAThrottledEarn()
+        {
+            using var files = new Files();
+            Seed(files, false);
+            var inner = files.Open();
+            inner.SetLong(LongKey, 1500);
+            inner.SaveOrThrow();
+            string payload = inner.ExportEncryptedSaveData(LongKey);
+            inner.SetLong(LongKey, 1000);
+            inner.SaveOrThrow();
+            var throttler = new SaveThrottler { TimeProvider = new Clock() };
+            throttler.ForceSave("economy", () => { }); // mutations stay deferred
+            using var entered = new CountdownEvent(2);
+            using var release = new ManualResetEventSlim(false);
+            inner.KeyImported += _ => { entered.Signal(); release.Wait(TimeSpan.FromSeconds(30)); };
+            var economy = files.Economy(inner, throttler);
+            Require(economy.GetBalance("coin") == 1000, "fixture balance"); // the economy is subscribed after the blocking handler
+            bool ok1 = false, ok2 = false;
+            var t1 = new Thread(() => ok1 = inner.ImportEncryptedSaveData(LongKey, payload));
+            var t2 = new Thread(() => ok2 = inner.ImportEncryptedSaveData(LongKey, payload));
+            t1.Start();
+            t2.Start();
+            bool bothBlocked = entered.Wait(TimeSpan.FromSeconds(30));
+            if (bothBlocked) economy.Earn("coin", 7); // drains both imports; the Earn stays in RAM
+            release.Set();
+            bool joined = t1.Join(TimeSpan.FromSeconds(30)) & t2.Join(TimeSpan.FromSeconds(30));
+            Require(bothBlocked && joined && ok1 && ok2, $"fixture: bothBlocked={bothBlocked}, joined={joined}, imports={ok1}/{ok2}");
+            long ram = economy.GetBalance("coin");
+            throttler.Flush();
+            long durable = files.Open().GetLong(LongKey, -1);
+            throttler.OnDispose();
+            Require(ram == 1507 && durable == 1507,
+                $"a throttled Earn made between two imports and their notifications must survive both: ram={ram}, durable={durable}; expected 1507/1507.");
+        }
+
+#if UNITY_EDITOR
+        [Test]
+#endif
         public void Import_SetBalanceBeforeTheNotification_KeepsTheImportedReceipts()
         {
             using var files = new Files();

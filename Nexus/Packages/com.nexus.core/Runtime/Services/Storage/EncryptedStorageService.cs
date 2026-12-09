@@ -95,8 +95,15 @@ namespace Nexus.Core.Services
         private readonly Dictionary<string, long> _keyVersions = new(StringComparer.Ordinal);
         // Under _lock: keys whose import is committed but whose KeyImported has not finished (#505). A subscriber that writes its
         // own copy in that gap (the economy's flush) asks for them first, so it cannot write its old value over the import.
-        // The value is the serial of the key's latest import, so an import's end only forgets its own entry.
-        private readonly Dictionary<string, long> _unannouncedImports = new(StringComparer.Ordinal);
+        // The values are the serials of the key's pending imports, so an import's end only forgets its own serial.
+        private readonly Dictionary<string, List<long>> _unannouncedImports = new(StringComparer.Ordinal);
+
+        private void ForgetImportLocked(string key, long serial)
+        {
+            if (!_unannouncedImports.TryGetValue(key, out List<long> serials)) return;
+            serials.Remove(serial);
+            if (serials.Count == 0) _unannouncedImports.Remove(key);
+        }
 
         // Imports commit under this gate; a writer that must not be overtaken by one runs inside it (#505). Lock order: gate, then _writeLock, then _lock.
         private readonly object _importGate = new();
@@ -116,16 +123,18 @@ namespace Nexus.Core.Services
             public void Dispose() => System.Threading.Monitor.Exit(_gate);
         }
 
-        // Each import is handed out once: a second take must not apply the same import again over a later change.
+        // Each import is handed out once: a second take must not apply the same import again over a later change. A key comes once
+        // per pending import, so a caller that skips each notification of it once skips exactly the imports it took.
         public string[] TakeUnannouncedImportedKeys()
         {
             lock (_lock)
             {
                 if (_unannouncedImports.Count == 0) return Array.Empty<string>();
-                var keys = new string[_unannouncedImports.Count];
-                _unannouncedImports.Keys.CopyTo(keys, 0);
+                var keys = new List<string>();
+                foreach (KeyValuePair<string, List<long>> pair in _unannouncedImports)
+                    for (int i = 0; i < pair.Value.Count; i++) keys.Add(pair.Key);
                 _unannouncedImports.Clear();
-                return keys;
+                return keys.ToArray();
             }
         }
         private long _importSerial;
@@ -1099,7 +1108,9 @@ namespace Nexus.Core.Services
                                     _cache[key] = value;
                                     BumpKeyVersionLocked(key);
                                     _dirtyKeys.Remove(key);
-                                    _unannouncedImports[key] = serial = ++_importSerial;
+                                    serial = ++_importSerial;
+                                    if (!_unannouncedImports.TryGetValue(key, out List<long> pending)) _unannouncedImports[key] = pending = new List<long>();
+                                    pending.Add(serial);
                                 }
                                 else refused = "the key was written while the import waited, and that newer value is kept";
                             }
@@ -1114,27 +1125,48 @@ namespace Nexus.Core.Services
             finally { if (gateTaken) System.Threading.Monitor.Exit(_importGate); }
             if (refused != null) return ImportRefused(key, refused, out failure);
             failure = null;
-            try { RaiseKeyImported(key); }
+            RaiseKeyImported(key, serial);
+            return true;
+        }
+
+        // Handlers run after every lock is released: a subscriber (the economy) takes its own lock and then reads this store. One
+        // that throws is logged and does not fail an import that already wrote. A handler that subscribed while the raise was
+        // running (the economy's first touch of the store, #517) is called too, before the import's entry is forgotten: the check
+        // and the forgetting share one _lock hold, so a drain that took the key after subscribing is always followed by a call.
+        private void RaiseKeyImported(string key, long serial)
+        {
+            var called = new List<Delegate>();
+            try
+            {
+                while (true)
+                {
+                    List<Delegate> fresh = null;
+                    lock (_lock)
+                    {
+                        var pending = new List<Delegate>(called);
+                        Delegate[] current = KeyImported?.GetInvocationList() ?? Array.Empty<Delegate>();
+                        foreach (Delegate d in current)
+                            if (!pending.Remove(d)) (fresh ??= new List<Delegate>()).Add(d);
+                        if (fresh == null)
+                        {
+                            ForgetImportLocked(key, serial);
+                            return;
+                        }
+                    }
+                    foreach (Delegate d in fresh)
+                    {
+                        called.Add(d);
+                        try { ((Action<string>)d)(key); }
+                        catch (Exception ex) { NexusLog.WarnAlways($"[EncryptedStorage] A KeyImported subscriber threw for key '{key}': {ex.GetType().Name}: {ex.Message}"); }
+                    }
+                }
+            }
             finally
             {
                 lock (_lock)
                 {
-                    if (_unannouncedImports.TryGetValue(key, out long latest) && latest == serial) _unannouncedImports.Remove(key);
+                    ForgetImportLocked(key, serial);
                 }
-            }
-            return true;
-        }
-
-        // After every lock is released: a subscriber (the economy) takes its own lock and then reads this store. One that throws
-        // is logged and does not fail an import that already wrote.
-        private void RaiseKeyImported(string key)
-        {
-            var handlers = KeyImported;
-            if (handlers == null) return;
-            foreach (Action<string> handler in handlers.GetInvocationList())
-            {
-                try { handler(key); }
-                catch (Exception ex) { NexusLog.WarnAlways($"[EncryptedStorage] A KeyImported subscriber threw for key '{key}': {ex.GetType().Name}: {ex.Message}"); }
             }
         }
 

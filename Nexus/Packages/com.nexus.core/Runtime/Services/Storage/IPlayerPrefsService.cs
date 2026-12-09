@@ -94,7 +94,8 @@ namespace Nexus.Core.Services
 
         /// <summary>
         /// Takes the keys whose import is committed but whose <see cref="KeyImported"/> has not finished (issue #505); each import is
-        /// handed out once, to the first caller. A service that keeps its
+        /// handed out once, to the first caller; a key appears once per pending import, so two imports of one key give it twice.
+        /// A service that keeps its
         /// own copy of a key (the economy) takes these in before it writes or judges anything. The default is none; a decorator
         /// around <c>EncryptedStorageService</c> forwards this and <see cref="HoldImports"/>, or the economy cannot see them.
         /// </summary>
