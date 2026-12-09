@@ -1267,12 +1267,12 @@ namespace Nexus.Core.Services
         /// </summary>
         public bool TrySave() => SavePending(confirmationRequired: true);
 
+        public bool CanConfirmKeys => true;
+
         /// <summary>
         /// Writes every pending change and answers false only when one of <paramref name="keys"/> failed to write or delete (issue #466):
         /// a key that fails for another reason stays pending for the next save without failing these. False during and after disposal.
         /// </summary>
-        public bool CanConfirmKeys => true;
-
         public bool TrySaveKeys(IReadOnlyCollection<string> keys)
         {
             if (keys == null) throw new ArgumentNullException(nameof(keys));

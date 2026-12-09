@@ -72,7 +72,8 @@ namespace Nexus.Core.Services
         /// <summary>
         /// True when <see cref="TrySaveKeys"/> really confirms each named key (issue #469). Receipt-keyed earnings then confirm
         /// only their wallet key, so another key that cannot be written does not fail them; otherwise they confirm with the
-        /// global <see cref="TrySave"/>. A store or decorator that implements <see cref="TrySaveKeys"/> answers true.
+        /// global <see cref="TrySave"/>. Answer true only when <see cref="TrySaveKeys"/> reports each named key's own write
+        /// failure; a <see cref="TrySaveKeys"/> that only calls <see cref="Save"/> does not qualify.
         /// </summary>
         bool CanConfirmKeys => false;
     }
