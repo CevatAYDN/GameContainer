@@ -1067,7 +1067,7 @@ namespace Nexus.Core.Services
                     return ImportRefused(key, "the data fails its integrity check: it was exported for another key or under another storage seed " +
                         "(StorageKeyBinding.Device on another phone, another salt, or a seed replaced since), or it was changed", out failure);
 
-                // Held to the end of the commit, released before the notification: a writer inside WithImportsSettled waits (#505).
+                // Held to the end of the commit, released before the notification: a writer inside HoldImports waits (#505).
                 System.Threading.Monitor.Enter(_importGate, ref gateTaken);
                 string path;
                 long version;

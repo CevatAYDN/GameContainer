@@ -813,6 +813,32 @@ namespace Nexus.Editor.Tests
 #if UNITY_EDITOR
         [Test]
 #endif
+        // With a throttler the Earn in the gap stays in RAM; the notification must not re-read the store over it (lider review of #505).
+        public void Import_ThrottledEarnBeforeTheNotification_IsNotDiscardedByTheNotification()
+        {
+            using var files = new Files();
+            Seed(files, false);
+            var inner = files.Open();
+            var throttler = new SaveThrottler { TimeProvider = new Clock() };
+            throttler.ForceSave("economy", () => { }); // mutations stay deferred
+            EconomyService economy = null;
+            inner.KeyImported += _ => economy.Earn("coin", 7);
+            economy = files.Economy(inner, throttler);
+            Require(economy.GetBalance("coin") == 1000, "fixture balance");
+            string payload = inner.ExportEncryptedSaveData(LongKey);
+            economy.Earn("coin", 4000);
+            Require(inner.ImportEncryptedSaveData(LongKey, payload), "the import must succeed");
+            long ram = economy.GetBalance("coin");
+            throttler.Flush();
+            long durable = files.Open().GetLong(LongKey, -1);
+            throttler.OnDispose();
+            Require(ram == 1007 && durable == 1007,
+                $"a throttled Earn between the import and its notification must survive the notification: ram={ram}, durable={durable}; expected 1007/1007.");
+        }
+
+#if UNITY_EDITOR
+        [Test]
+#endif
         public void Import_SetBalanceBeforeTheNotification_KeepsTheImportedReceipts()
         {
             using var files = new Files();

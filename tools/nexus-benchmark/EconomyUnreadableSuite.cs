@@ -39,6 +39,7 @@ namespace NexusBench
             Check(nameof(tests.Import_FlushBeforeTheNotification_ThroughAForwardingDecorator_DoesNotWriteTheOldBalanceOverTheImport), tests.Import_FlushBeforeTheNotification_ThroughAForwardingDecorator_DoesNotWriteTheOldBalanceOverTheImport);
             Check(nameof(tests.Import_SpendBeforeTheNotification_IsJudgedAgainstTheImportedBalance), tests.Import_SpendBeforeTheNotification_IsJudgedAgainstTheImportedBalance);
             Check(nameof(tests.Import_EarnBeforeTheNotification_LandsOnTheImportedBalance), tests.Import_EarnBeforeTheNotification_LandsOnTheImportedBalance);
+            Check(nameof(tests.Import_ThrottledEarnBeforeTheNotification_IsNotDiscardedByTheNotification), tests.Import_ThrottledEarnBeforeTheNotification_IsNotDiscardedByTheNotification);
             Check(nameof(tests.Import_SetBalanceBeforeTheNotification_KeepsTheImportedReceipts), tests.Import_SetBalanceBeforeTheNotification_KeepsTheImportedReceipts);
             Check(nameof(tests.Import_EarnBigOnceBeforeTheNotification_LandsOnTheImportedBalance), tests.Import_EarnBigOnceBeforeTheNotification_LandsOnTheImportedBalance);
             return failures;
