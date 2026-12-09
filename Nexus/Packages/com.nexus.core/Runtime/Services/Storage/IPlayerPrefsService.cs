@@ -76,6 +76,14 @@ namespace Nexus.Core.Services
         /// failure; a <see cref="TrySaveKeys"/> that only calls <see cref="Save"/> does not qualify.
         /// </summary>
         bool CanConfirmKeys => false;
+
+        /// <summary>
+        /// False when the store can confirm no write at all: it keeps the default <see cref="TrySave"/> and cannot report a failure
+        /// (<c>UnityPlayerPrefsService</c>). Receipt-keyed earnings (<c>EarnOnce</c>, <c>EarnBigOnce</c>) refuse such a store with a
+        /// <see cref="System.NotSupportedException"/> before changing anything (issue #475). The default is true, so a custom store
+        /// keeps working; answer false only for a store whose <see cref="TrySave"/> can never succeed.
+        /// </summary>
+        bool CanConfirmSaves => true;
     }
 
     /// <summary>Opt-in confirmation for consumers whose throwing callback retains a delivery receipt.</summary>

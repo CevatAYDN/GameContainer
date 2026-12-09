@@ -90,5 +90,8 @@ namespace Nexus.Core.Services
         {
             PlayerPrefs.Save();
         }
+
+        // PlayerPrefs.Save returns nothing, so no write can be confirmed (issue #475).
+        public bool CanConfirmSaves => false;
     }
 }

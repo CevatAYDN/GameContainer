@@ -139,6 +139,10 @@ Use `Reopen()` for abrupt-stop tests instead of reusing the live instance, and
 Issue #466 adds `TrySaveKeys(keys)` and #469 `CanConfirmKeys` (default false). A custom store
 or decorator that implements a real `TrySaveKeys` returns true from `CanConfirmKeys`, so
 `EarnOnce` confirms only its wallet key; otherwise `EarnOnce` keeps `SaveOrThrow()`.
+Issue #475 adds `CanConfirmSaves` (default true). `UnityPlayerPrefsService` answers false,
+because `PlayerPrefs.Save` reports no failure, and `EarnOnce`/`EarnBigOnce` now refuse such a
+store with `NotSupportedException` before changing anything: bind `EncryptedStorageService`
+for receipt-keyed earnings. A custom store answers false only when its `TrySave` can never succeed.
 
 Existing reward callbacks still acknowledge on normal return. A callback that
 only called void `Save()` can therefore still consume a receipt after a failed

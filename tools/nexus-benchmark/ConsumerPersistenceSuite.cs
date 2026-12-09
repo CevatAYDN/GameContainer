@@ -40,6 +40,7 @@ namespace NexusBench
                 () => receipts.BigRefundCompletedDuringWalletStaging_IsDeferredAndPersisted().GetAwaiter().GetResult());
             Check(nameof(receipts.WalletString_StaysByteIdenticalToTheCodec_AcrossEarnsSpendsPromotionAndReopen), receipts.WalletString_StaysByteIdenticalToTheCodec_AcrossEarnsSpendsPromotionAndReopen);
             Check(nameof(receipts.OrdinaryEarn_AllocatesNoMoreThanTheWalletStringItWrites_PerReceipt), receipts.OrdinaryEarn_AllocatesNoMoreThanTheWalletStringItWrites_PerReceipt);
+            Check(nameof(receipts.EarnOnce_OnAStoreThatCannotConfirm_RefusesBeforeChangingBalanceOrReceipt), receipts.EarnOnce_OnAStoreThatCannotConfirm_RefusesBeforeChangingBalanceOrReceipt);
             var queries = new EconomyReadQueryTests();
             Check(nameof(queries.UnreadableQuery_DoesNotUseExceptionControlFlow_AndCanRetry), queries.UnreadableQuery_DoesNotUseExceptionControlFlow_AndCanRetry);
             Check(nameof(queries.UnavailableBalance_ViewBindsOnce_ThenTracksRecoveryWithoutSceneReload), queries.UnavailableBalance_ViewBindsOnce_ThenTracksRecoveryWithoutSceneReload);

@@ -300,7 +300,9 @@ For rewards paid into Nexus economy, `EarnOnce(id, amount, receiptId, reason)` a
 store before returning, even on a duplicate (`false`); failed/unconfirmed writes throw.
 A store whose `CanConfirmKeys` is true (`EncryptedStorageService`, `InMemoryPlayerPrefsService`)
 confirms only the wallet key, so another key that cannot be written does not fail them; any
-other store confirms with the global `SaveOrThrow()` (issue #469).
+other store confirms with the global `SaveOrThrow()` (issue #469). A store whose `CanConfirmSaves` is
+false (`UnityPlayerPrefsService`, which cannot confirm any write) is refused with a `NotSupportedException`
+before the balance or the receipt changes (issue #475): bind `EncryptedStorageService` for these earnings.
 Normal earnings, spending, setting a balance and promotion preserve this ledger.
 Legacy numeric keys are used only until a wallet payload exists; an unreadable wallet
 never falls back to those stale keys. This opt-in migration is one-way: do not downgrade

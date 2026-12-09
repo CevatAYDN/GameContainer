@@ -388,7 +388,11 @@ namespace Nexus.Core.Services
             if (string.IsNullOrWhiteSpace(receiptId)) throw new ArgumentException("A receipt id is required.", nameof(receiptId));
             EconomyWalletCodec.ValidateReceiptId(receiptId);
             if (_disposed || _disposing) throw new ObjectDisposedException(nameof(EconomyService));
-            return Store ?? throw new InvalidOperationException("Receipt-keyed earnings require a confirming economy store.");
+            var store = Store ?? throw new InvalidOperationException("Receipt-keyed earnings require a confirming economy store.");
+            if (!store.CanConfirmSaves)
+                throw new NotSupportedException("Receipt-keyed earnings need a store that confirms saves; "
+                    + store.GetType().Name + " cannot. Use EncryptedStorageService (issue #475).");
+            return store;
         }
 
         private HashSet<string> ReceiptIdsLocked(string currencyId)

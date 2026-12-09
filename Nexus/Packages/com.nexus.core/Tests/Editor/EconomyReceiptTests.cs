@@ -808,5 +808,50 @@ namespace Nexus.Editor.Tests
                 UnityEngine.PlayerPrefs.Save();
             }
         }
+
+#if UNITY_EDITOR
+        [Test]
+#endif
+        public void EarnOnce_OnAStoreThatCannotConfirm_RefusesBeforeChangingBalanceOrReceipt()
+        {
+            var inner = new InMemoryPlayerPrefsService();
+            inner.SetLong("NT_Eco_coin", 100);
+            inner.SaveOrThrow();
+            using var economy = new EconomyService { PlayerPrefsService = new UnconfirmingStore(inner) };
+            var ex = Capture<NotSupportedException>(() => economy.EarnOnce("coin", 40, "r1"));
+            Require(ex.Message.Contains(nameof(UnconfirmingStore)) && ex.Message.Contains(nameof(EncryptedStorageService)),
+                "the refusal must name the store type and point to EncryptedStorageService");
+            Capture<NotSupportedException>(() => economy.EarnBigOnce("coin", new BigDouble(40), "r2"));
+            Require(economy.GetBalance("coin") == 100, "a refused earning must not change the balance");
+            Require(!inner.HasKey(WalletKey), "a refused earning must not write the receipt wallet");
+        }
+
+        private static T Capture<T>(Action action) where T : Exception
+        {
+            try { action(); }
+            catch (T e) { return e; }
+            throw new InvalidOperationException("Expected " + typeof(T).Name);
+        }
+
+        // Behaves like UnityPlayerPrefsService: the default TrySave (false) and no confirming keys.
+        private sealed class UnconfirmingStore : IPlayerPrefsService
+        {
+            private readonly IPlayerPrefsService _inner;
+            public UnconfirmingStore(IPlayerPrefsService inner) => _inner = inner;
+            public bool CanConfirmSaves => false;
+            public int GetInt(string key, int defaultValue = 0) => _inner.GetInt(key, defaultValue);
+            public void SetInt(string key, int value) => _inner.SetInt(key, value);
+            public bool GetBool(string key, bool defaultValue = false) => _inner.GetBool(key, defaultValue);
+            public void SetBool(string key, bool value) => _inner.SetBool(key, value);
+            public string GetString(string key, string defaultValue = "") => _inner.GetString(key, defaultValue);
+            public void SetString(string key, string value) => _inner.SetString(key, value);
+            public float GetFloat(string key, float defaultValue = 0) => _inner.GetFloat(key, defaultValue);
+            public void SetFloat(string key, float value) => _inner.SetFloat(key, value);
+            public long GetLong(string key, long defaultValue = 0) => _inner.GetLong(key, defaultValue);
+            public void SetLong(string key, long value) => _inner.SetLong(key, value);
+            public bool HasKey(string key) => _inner.HasKey(key);
+            public void DeleteKey(string key) => _inner.DeleteKey(key);
+            public void Save() => _inner.Save();
+        }
     }
 }
