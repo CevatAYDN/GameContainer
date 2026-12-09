@@ -42,6 +42,15 @@ namespace Nexus.Tests
         // The overlay reads the touches in its Update; called right after the input, which BeginTouch has already processed.
         private static void RunFrame(DebugMenu menu) => OverlayUpdate.Invoke(menu.Overlay, null);
 
+        // #464: with the legacy input manager enabled (Active Input Handling = Both, as in Gigawatt) the overlay and the HUD
+        // read UnityEngine.Input, which a test cannot press; these tests press through the Input System only.
+        internal static void RequireInputSystemOnly()
+        {
+#if ENABLE_LEGACY_INPUT_MANAGER
+            Assert.Ignore("#464: this project enables the legacy input manager, so Nexus reads UnityEngine.Input, which a test cannot press.");
+#endif
+        }
+
         // In a [UnityTest] the fixture only queues a key event, so the press reaches the overlay in the next frame's Update.
         private IEnumerator OpenWithKey()
         {
@@ -66,6 +75,7 @@ namespace Nexus.Tests
         [UnityTest]
         public IEnumerator Backquote_OpensTheMenuOnItsTheme_AndAButtonRunsItsAction()
         {
+            RequireInputSystemOnly();
             var menu = StartMenu();
             int ran = 0;
             menu.AddButton("Economy", "Give 1000 coins", () => ran++);
@@ -85,6 +95,7 @@ namespace Nexus.Tests
         [UnityTest]
         public IEnumerator ThreeFingers_OpenAndCloseTheMenu_TwoDoNot()
         {
+            RequireInputSystemOnly();
             var menu = StartMenu();
             InputSystem.AddDevice<Touchscreen>();
 
@@ -110,6 +121,7 @@ namespace Nexus.Tests
         [UnityTest]
         public IEnumerator AToggle_ShowsItsGetter_PassesTheChoiceToItsSetter_AndFollowsAButton()
         {
+            RequireInputSystemOnly();
             var menu = StartMenu();
             bool godMode = false;
             menu.AddToggle("Cheats", "God mode", () => godMode, value => godMode = value);
@@ -129,6 +141,7 @@ namespace Nexus.Tests
         [UnityTest]
         public IEnumerator ARemovedEntry_LeavesTheMenu_WithItsEmptySection()
         {
+            RequireInputSystemOnly();
             var menu = StartMenu();
             menu.AddButton("Economy", "Give 1000 coins", () => { });
             var win = menu.AddButton("Levels", "Win the level", () => { });
@@ -147,6 +160,7 @@ namespace Nexus.Tests
         [UnityTest]
         public IEnumerator AThrowingButton_IsLogged_AndTheMenuStaysOpen()
         {
+            RequireInputSystemOnly();
             NexusLog.Reset(); // no logger: the exception and the formatted line both reach the console (#314)
             var menu = StartMenu();
             menu.AddButton("Economy", "Broken", () => throw new InvalidOperationException("debug menu test"));

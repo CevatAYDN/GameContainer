@@ -37,6 +37,7 @@ namespace Nexus.Tests
         [Test]
         public void F12OnAnInputSystemKeyboard_TogglesTheHud()
         {
+            DebugMenuTests.RequireInputSystemOnly();
             var keyboard = InputSystem.AddDevice<Keyboard>();
             _host = new GameObject("NexusDebugHUD");
             var hud = _host.AddComponent<NexusDebugHUD>();

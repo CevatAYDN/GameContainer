@@ -29,6 +29,11 @@ namespace Nexus.Tests.Runtime
         [UnityTest]
         public IEnumerator TheStarterScene_ShowsTheCounter_AndCountsAClickOnItsButton()
         {
+            // #464: the scene belongs to the development project, where the package is embedded; a game that consumes the
+            // package by git URL has its own start scene. In the development project a missing scene still fails below.
+            var package = UnityEditor.PackageManager.PackageInfo.FindForAssembly(typeof(Nexus.Core.NexusRuntime).Assembly);
+            if (package == null || package.source != UnityEditor.PackageManager.PackageSource.Embedded)
+                Assert.Ignore("#464: the starter scene is the development project's; this project consumes com.nexus.core as a package.");
             Assert.IsTrue(File.Exists(ScenePath), "the development project's starter scene");
             yield return EditorSceneManager.LoadSceneAsyncInPlayMode(ScenePath, new LoadSceneParameters(LoadSceneMode.Additive));
             _scene = SceneManager.GetSceneByPath(ScenePath);
