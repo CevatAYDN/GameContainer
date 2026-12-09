@@ -142,6 +142,12 @@ namespace Nexus.Core.Services
         }
 
         /// <summary>
+        /// When true, <see cref="InitializeAsync"/> creates all <see cref="MaxSfxVoices"/> effect voices, so no GameObject and
+        /// AudioSource are created during play (issue #461). Set it with <see cref="MaxSfxVoices"/> on the instance the game binds.
+        /// </summary>
+        public bool PrewarmSfxVoices { get; set; }
+
+        /// <summary>
         /// Plays <paramref name="clip"/> at most once every <paramref name="seconds"/> of real time: an effect asked for sooner
         /// is dropped, so a burst of hits sounds once instead of filling the voices. A dropped effect does not restart the
         /// interval. <paramref name="seconds"/> of 0 or less removes the limit. Each clip has its own interval; variants of
@@ -299,6 +305,12 @@ namespace Nexus.Core.Services
             _bgmSourceFade = _audioRoot.AddComponent<AudioSource>();
             _bgmSourceFade.loop = true;
             _bgmSourceFade.playOnAwake = false;
+
+            if (PrewarmSfxVoices)
+            {
+                _sfxPool.Capacity = Math.Max(_sfxPool.Capacity, _maxSfxVoices);
+                while (_sfxPool.Count < _maxSfxVoices) CreateSfxVoice();
+            }
 
             var store = Store;
             if (store != null)
@@ -573,6 +585,11 @@ namespace Nexus.Core.Services
                 return -1;
             }
 
+            return CreateSfxVoice();
+        }
+
+        private int CreateSfxVoice()
+        {
             var newSourceGo = new GameObject($"SFXSource_{_sfxPool.Count}");
             newSourceGo.transform.SetParent(_audioRoot.transform, false);
             var source = newSourceGo.AddComponent<AudioSource>();

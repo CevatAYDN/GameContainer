@@ -167,9 +167,23 @@ namespace Nexus.Tests.Runtime
                 "U04: live master/effects changes must retain this effect's 0.75 per-play gain.");
         }
 
-        private AudioService CreateAudioService()
+        // #461: a game that plays a short sound often grew the voice pool in its first seconds of play, so a new GameObject and
+        // AudioSource landed in gameplay frames (Formatron's allocation gate failed run to run).
+        [Test]
+        public void PrewarmedVoices_ExistFromTheStart_SoPlayCreatesNone()
         {
-            var audio = new AudioService { AudioRootProvider = _provider };
+            // Busy voices cannot be made here (batch players may have no audio device), so the start itself is checked:
+            // with every voice created, GetAvailableSfxSource never reaches its creating branch.
+            CreateAudioService(new AudioService { MaxSfxVoices = 4, PrewarmSfxVoices = true });
+            int voices = Array.FindAll(_provider.Root.GetComponentsInChildren<AudioSource>(),
+                source => source.gameObject.name.StartsWith("SFXSource_")).Length;
+            Assert.That(voices, Is.EqualTo(4));
+        }
+
+        private AudioService CreateAudioService(AudioService audio = null)
+        {
+            audio ??= new AudioService();
+            audio.AudioRootProvider = _provider;
             _services.Add(audio);
             audio.InitializeAsync(default).GetAwaiter().GetResult();
             return audio;
