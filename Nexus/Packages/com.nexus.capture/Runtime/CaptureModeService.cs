@@ -90,7 +90,7 @@ namespace Nexus.Capture
 
             CaptureOverlay.EnsureSubscribed();
             IsOpen = true; // time is captured at the first change Capture makes, so Close restores only that
-            OpenChanged?.Invoke(true);
+            Raise(OpenChanged, true);
             StateChanged?.Invoke();
         }
 
@@ -317,7 +317,7 @@ namespace Nexus.Capture
         {
             if (!IsOpen) return; // Close already stopped any recording
             s_isRecording = !s_isRecording;
-            RecordToggleRequested?.Invoke(s_isRecording);
+            Raise(RecordToggleRequested, s_isRecording);
             StateChanged?.Invoke();
         }
 
@@ -325,8 +325,27 @@ namespace Nexus.Capture
         public static void RequestFreeCameraToggle()
         {
             if (!IsOpen) return; // closed: nothing would restore the change
-            FreeCameraToggleRequested?.Invoke();
+            Raise(FreeCameraToggleRequested);
             StateChanged?.Invoke();
+        }
+
+        // Each subscriber on its own: one that throws must not skip the others or the StateChanged that follows (#513).
+        private static void Raise(Action handlers)
+        {
+            if (handlers == null) return;
+            foreach (Action handler in handlers.GetInvocationList()) Guarded(() => handler());
+        }
+
+        private static void Raise(Action<bool> handlers, bool value)
+        {
+            if (handlers == null) return;
+            foreach (Action<bool> handler in handlers.GetInvocationList()) Guarded(() => handler(value));
+        }
+
+        private static void Guarded(Action call)
+        {
+            try { call(); }
+            catch (Exception ex) { NexusLog.WarnAlways($"[Nexus Capture] A capture event subscriber threw: {ex}"); }
         }
 
         /// <summary>

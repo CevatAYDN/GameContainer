@@ -600,7 +600,13 @@ namespace Nexus.Iap.Unity
 
         private void Complete(PurchaseOutcome outcome) { var done = _pending; _pending = null; _pendingProductId = null; done?.Invoke(outcome); }
         private void FinishRestore(bool ok) { var done = _restorePending; _restorePending = null; done?.Invoke(ok); }
-        private void FinishInitialize(bool ok) { var done = _initializePending; _initializePending = null; done?.Invoke(ok); }
+        // The game's callback must not skip the Changed that follows, nor throw out of an async void or a store callback (#513).
+        private void FinishInitialize(bool ok)
+        {
+            var done = _initializePending; _initializePending = null;
+            try { done?.Invoke(ok); }
+            catch (Exception e) { Warn("The initialize callback threw: " + e); }
+        }
 
         private static StoreProductType Map(NexusProductType type) => type switch
         {

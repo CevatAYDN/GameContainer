@@ -609,6 +609,26 @@ namespace Nexus.Iap.Unity.Tests
             }
             finally { UnityIAPServices.SetStoreAsDefault(previous); }
         }
+
+        // Issue #513: Changed was raised after the initialize callback ran, so a game callback that threw skipped it and
+        // the subscribers never learned the store was ready.
+        [UnityTest]
+        public IEnumerator AnInitializeCallbackThatThrows_DoesNotSkipChanged_AndIsWarned()
+        {
+            string previous = UnityIAPServices.GetDefaultStore();
+            UseTestStore("NexusThrowingInitCallback", failConfirms: 0);
+            try
+            {
+                var adapter = new UnityIapAdapter();
+                int changed = 0;
+                adapter.Changed += () => changed++;
+                LogAssert.Expect(LogType.Warning, new Regex(@"\[UnityIAP\] The initialize callback threw"));
+                adapter.Initialize(Pass(), ok => throw new InvalidOperationException("game callback"));
+                yield return Until(() => adapter.IsAvailable, "the store initialized");
+                Assert.Greater(changed, 0, "Changed is raised even when the initialize callback threw");
+            }
+            finally { UnityIAPServices.SetStoreAsDefault(previous); }
+        }
     }
 }
 #endif

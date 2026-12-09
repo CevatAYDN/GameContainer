@@ -223,6 +223,61 @@ namespace Nexus.Capture.Tests
             finally { CaptureModeService.OpenChanged -= OnOpen; }
         }
 
+        // Issue #513: a throwing subscriber of the first event skipped StateChanged, so the window and overlay stayed out of step.
+        [Test]
+        public void Open_RaisesStateChanged_WhenAnOpenChangedSubscriberThrows()
+        {
+            int stateChanged = 0;
+            void Throw(bool open) => throw new System.InvalidOperationException("subscriber");
+            void Count() => stateChanged++;
+            CaptureModeService.OpenChanged += Throw;
+            CaptureModeService.StateChanged += Count;
+            try
+            {
+                LogAssert.Expect(LogType.Warning, new System.Text.RegularExpressions.Regex(@"^\[Nexus Capture\] A capture event subscriber threw"));
+                CaptureModeService.Open();
+                Assert.That(stateChanged, Is.GreaterThan(0));
+            }
+            finally { CaptureModeService.OpenChanged -= Throw; CaptureModeService.StateChanged -= Count; }
+        }
+
+        [Test]
+        public void RequestRecordToggle_RaisesStateChanged_WhenASubscriberThrows()
+        {
+            CaptureModeService.Open();
+            CaptureModeService.SetRecording(true);   // the toggle then stops: the editor's recorder, subscribed here, starts nothing
+            int stateChanged = 0;
+            void Throw(bool recording) => throw new System.InvalidOperationException("subscriber");
+            void Count() => stateChanged++;
+            CaptureModeService.RecordToggleRequested += Throw;
+            CaptureModeService.StateChanged += Count;
+            try
+            {
+                LogAssert.Expect(LogType.Warning, new System.Text.RegularExpressions.Regex(@"^\[Nexus Capture\] A capture event subscriber threw"));
+                CaptureModeService.RequestRecordToggle();
+                Assert.That(stateChanged, Is.GreaterThan(0));
+            }
+            finally { CaptureModeService.RecordToggleRequested -= Throw; CaptureModeService.StateChanged -= Count; }
+        }
+
+        [Test]
+        public void RequestFreeCameraToggle_RaisesStateChanged_WhenASubscriberThrows()
+        {
+            CaptureModeService.Open();
+            int stateChanged = 0;
+            void Throw() => throw new System.InvalidOperationException("subscriber");
+            void Count() => stateChanged++;
+            CaptureModeService.FreeCameraToggleRequested += Throw;
+            CaptureModeService.StateChanged += Count;
+            try
+            {
+                LogAssert.Expect(LogType.Warning, new System.Text.RegularExpressions.Regex(@"^\[Nexus Capture\] A capture event subscriber threw"));
+                CaptureModeService.RequestFreeCameraToggle();
+                Assert.That(stateChanged, Is.GreaterThan(0));
+            }
+            finally { CaptureModeService.FreeCameraToggleRequested -= Throw; CaptureModeService.StateChanged -= Count; }
+        }
+
         private sealed class ThrowingOffHooks : ICaptureHooks
         {
             public string GameName => "TestGame";
