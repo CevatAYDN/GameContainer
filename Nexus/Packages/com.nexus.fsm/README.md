@@ -36,7 +36,7 @@ state that is not registered yet, so register the error state first.
 A change requested from inside a state's `OnEnterAsync` or `OnExitAsync`, awaited or not, supersedes the running
 transition (its state exits) and the requested state enters after it; an awaited request returns at once, because
 waiting for that transition would wait for the callback itself, and its failure is logged. Only requests made in the
-state's own async flow are recognised: one started elsewhere that the state then awaits still waits.
+state's own async flow are recognised: one started elsewhere that the state then awaits still waits, and a request made with a token derived from the one the state received (a linked source) is cancelled with that state and dropped (#506).
 The superseded state is also exited when its pending enter finishes with an ordinary
 exception, including after `Dispose` (#347). That exit is awaited before the next
 transition can enter; a stale failure never starts the configured error state.
