@@ -636,6 +636,72 @@ namespace Nexus.Editor.Tests
             public void Flush(string owner) { }
         }
 
+        // #450: the receipt part of the wallet is encoded once per receipt set. The stored string must stay exactly what Encode
+        // writes for the same balance and receipts, so old and new saves read the same.
+#if UNITY_EDITOR
+        [Test]
+#endif
+        public void WalletString_StaysByteIdenticalToTheCodec_AcrossEarnsSpendsPromotionAndReopen()
+        {
+            foreach (int count in new[] { 1, 2, 50, 1000 })
+            {
+                foreach (bool big in new[] { false, true })
+                {
+                    var store = new InMemoryPlayerPrefsService();
+                    var economy = new EconomyService { PlayerPrefsService = store };
+                    try
+                    {
+                        for (int i = 0; i < count; i++)
+                            Require(big ? economy.EarnBigOnce("coin", new BigDouble(1.5, 300), "r" + i) : economy.EarnOnce("coin", 3, "r" + i), "receipt applies");
+                        RequireWalletMatchesCodec(store, $"after {count} receipts big={big}");
+                        if (big) economy.EarnBig("coin", new BigDouble(2.25, 301)); else economy.Earn("coin", 7);
+                        RequireWalletMatchesCodec(store, $"after an ordinary earn, {count} receipts big={big}");
+                        Require(big ? economy.SpendBig("coin", new BigDouble(1.0, 299)) : economy.Spend("coin", 5), "spend applies");
+                        RequireWalletMatchesCodec(store, $"after a spend, {count} receipts big={big}");
+                        Require(big ? economy.EarnBigOnce("coin", new BigDouble(1.0), "late") : economy.EarnOnce("coin", 1, "late"), "a later receipt applies");
+                        RequireWalletMatchesCodec(store, $"after a later receipt, {count} receipts big={big}");
+                        economy.Dispose();
+                        economy = new EconomyService { PlayerPrefsService = store.Reopen() };
+                        if (big) economy.EarnBig("coin", new BigDouble(1.0)); else economy.Earn("coin", 2);
+                        RequireWalletMatchesCodec(store, $"after reopen and an earn, {count} receipts big={big}");
+                    }
+                    finally { economy.Dispose(); }
+                }
+            }
+        }
+
+        // The wallet key's value must equal what Encode produces from the very same balance and receipts.
+        private static void RequireWalletMatchesCodec(InMemoryPlayerPrefsService store, string when)
+        {
+            string stored = store.GetString(WalletKey);
+            Require(EconomyWalletCodec.TryDecode(stored, out long balance, out BigDouble big, out bool isBig, out var receipts),
+                "the wallet must decode " + when);
+            Require(stored == EconomyWalletCodec.Encode(balance, big, isBig, receipts), "wallet differs from Encode " + when);
+        }
+
+        // #450: one ordinary Earn flushed every receipt through a MemoryStream, ToArray and Base64 (~0.28 KB per receipt). Only the
+        // final string, which has to hold every receipt, may scale with the set: allocation per receipt is bounded by it.
+#if UNITY_EDITOR
+        [Test]
+#endif
+        public void OrdinaryEarn_AllocatesNoMoreThanTheWalletStringItWrites_PerReceipt()
+        {
+            foreach (int count in new[] { 100, 2000 })
+            {
+                var store = new InMemoryPlayerPrefsService();
+                using var economy = new EconomyService { PlayerPrefsService = store };
+                for (int i = 0; i < count; i++) economy.EarnOnce("coin", 1, "receipt-" + i);
+                economy.Earn("coin", 1); // warm up the flush path
+                long before = GC.GetAllocatedBytesForCurrentThread();
+                economy.Earn("coin", 1);
+                long bytes = GC.GetAllocatedBytesForCurrentThread() - before;
+                long stringBytes = store.GetString(WalletKey).Length * 2L;
+                Console.WriteLine($"[#450] receipts={count} flush allocated {bytes} B, wallet string {stringBytes} B, per receipt {bytes / (double)count:F0} B");
+                Require(bytes <= stringBytes * 2 + 2048,
+                    $"an ordinary earn with {count} receipts allocated {bytes} B for a {stringBytes} B wallet string");
+            }
+        }
+
         private static void ExpectIO(Action action) => Expect<IOException>(action);
 
         private static void Expect<T>(Action action) where T : Exception

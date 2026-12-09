@@ -1,4 +1,5 @@
 using System;
+using System.Buffers.Binary;
 using System.Collections.Generic;
 using System.IO;
 using System.Text;
@@ -29,6 +30,44 @@ namespace Nexus.Core.Services
             foreach (string receipt in receipts) writer.Write(receipt);
             writer.Flush();
             return Convert.ToBase64String(stream.ToArray());
+        }
+
+        // The receipt set only grows, so the same set object with the same count has the same content: the cache needs no
+        // invalidation. The part of the payload after the last whole 3-byte group of the header is encoded once; the rest of the
+        // header (balance) is encoded per write. Base64 of the concatenation equals Encode's output (#450).
+        internal sealed class ReceiptTail
+        {
+            internal HashSet<string> Set;
+            internal int Count;
+            internal bool IsBig;
+            internal string Base64;
+        }
+
+        internal static string Encode(long balance, BigDouble bigBalance, bool isBig, HashSet<string> receipts, ref ReceiptTail tail)
+        {
+            // version + mode + balance (8, or 16 when big) + count (4)
+            int headerLength = isBig ? 22 : 14;
+            int aligned = headerLength / 3 * 3;
+            if (tail == null || !ReferenceEquals(tail.Set, receipts) || tail.Count != receipts.Count || tail.IsBig != isBig)
+            {
+                var tailBytes = Convert.FromBase64String(Encode(0, default, isBig, receipts));
+                tail = new ReceiptTail
+                {
+                    Set = receipts, Count = receipts.Count, IsBig = isBig,
+                    Base64 = Convert.ToBase64String(tailBytes, aligned, tailBytes.Length - aligned)
+                };
+            }
+            var header = new byte[headerLength];
+            header[0] = 1;
+            header[1] = isBig ? (byte)1 : (byte)0;
+            if (isBig)
+            {
+                BinaryPrimitives.WriteInt64LittleEndian(header.AsSpan(2), BitConverter.DoubleToInt64Bits(bigBalance.Mantissa));
+                BinaryPrimitives.WriteInt64LittleEndian(header.AsSpan(10), bigBalance.Exponent);
+            }
+            else BinaryPrimitives.WriteInt64LittleEndian(header.AsSpan(2), balance);
+            BinaryPrimitives.WriteInt32LittleEndian(header.AsSpan(headerLength - 4), receipts.Count);
+            return Convert.ToBase64String(header, 0, aligned) + tail.Base64;
         }
 
         internal static bool TryDecode(string value, out long balance, out BigDouble bigBalance,

@@ -172,6 +172,7 @@ namespace Nexus.Core.Services
         // Only currencies that opt into receipt-keyed earnings migrate to the wallet blob.
         // IDs are retained for the save's lifetime; pruning would permit old receipts to pay again.
         private readonly Dictionary<string, HashSet<string>> _receiptIds = new(StringComparer.Ordinal);
+        private readonly Dictionary<string, EconomyWalletCodec.ReceiptTail> _walletTails = new(StringComparer.Ordinal); // #450
         // Under _balanceLock: receipt earnings whose network notification waits for the durable commit (#448).
         // A failed commit keeps them; the next confirmed commit of the currency sends them. Dispose drops them (RAM is gone too).
         private readonly Dictionary<string, List<PendingEarnNotice>> _pendingEarnNotices = new(StringComparer.Ordinal);
@@ -432,8 +433,10 @@ namespace Nexus.Core.Services
             {
                 bool isBig = _bigBalances.TryGetValue(currencyId, out var big);
                 long balance = !isBig && _balances.TryGetValue(currencyId, out var value) ? value.Value : 0;
-                store.SetString(EconomyWalletCodec.Key(currencyId),
-                    EconomyWalletCodec.Encode(balance, isBig ? big.Value : default, isBig, receipts));
+                _walletTails.TryGetValue(currencyId, out var tail);
+                string wallet = EconomyWalletCodec.Encode(balance, isBig ? big.Value : default, isBig, receipts, ref tail);
+                _walletTails[currencyId] = tail;
+                store.SetString(EconomyWalletCodec.Key(currencyId), wallet);
             }
             finally
             {
@@ -984,6 +987,7 @@ namespace Nexus.Core.Services
                     _bigBalances.Clear();
                     _prefetched.Clear();
                     _receiptIds.Clear();
+                    _walletTails.Clear();
                     _pendingEarnNotices.Clear();
                 }
             }
