@@ -1,5 +1,13 @@
 # Changelog
 
+## A failed build no longer leaves `NEXUS_ADS_FAULT_TESTS` in ProjectSettings (#460)
+
+- `AdsFaultBuildSymbols` saves a target's defines without the symbol before a build, so a symbol left by a failed build
+  (Unity does not call `OnPostprocessBuild` then) is no longer written back by the next successful build. An editor load
+  outside a build removes a leftover symbol from the Android, iOS and Standalone defines and keeps every other define; a
+  target without the symbol is not rewritten. `AdsFaultBuildSymbolsTests` lock both (red on the old code). Not run with a
+  real failed Gradle build.
+
 ## Validator accepts the blank GMA asset outside a build
 
 - `AdsValidator.Validate(..., bool inBuild = true)`: with `inBuild: false` (RunCli, Status tab, Ads tab buttons) a blank
