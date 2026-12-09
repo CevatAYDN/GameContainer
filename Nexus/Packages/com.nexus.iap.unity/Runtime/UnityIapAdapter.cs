@@ -174,7 +174,14 @@ namespace Nexus.Iap.Unity
         private void OnProductsFetched(List<Product> products) { _productsFetched = true; _store.FetchPurchases(); FinishInitialize(true); Changed?.Invoke(); }
         // Unity IAP fetches purchases without the products (Google Play falls back to an unknown product with the order's id), so
         // ownership becomes known while purchasing stays unavailable (#268)
-        private void OnProductsFetchFailed(ProductFetchFailed failure) { _productsFetched = false; Warn(Describe(failure)); _store.FetchPurchases(); FinishInitialize(false); Changed?.Invoke(); }
+        // Unity IAP answers a partial fetch with success for the found products, then this failure for the missing ones (FetchProductsUseCase):
+        // the found products stay purchasable, a missing one answers Unavailable on its own (#465)
+        private void OnProductsFetchFailed(ProductFetchFailed failure)
+        {
+            Warn(Describe(failure));
+            if (!_productsFetched) { _store.FetchPurchases(); FinishInitialize(false); }
+            Changed?.Invoke();
+        }
 
         public void Purchase(string productId, Action<bool, string> onComplete)
             => PurchaseWithOutcome(productId, outcome => onComplete?.Invoke(outcome == PurchaseOutcome.Purchased,

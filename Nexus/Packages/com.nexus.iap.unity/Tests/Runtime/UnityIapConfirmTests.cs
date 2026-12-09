@@ -28,6 +28,7 @@ namespace Nexus.Iap.Unity.Tests
             public ConnectionState State = ConnectionState.Disconnected;
 
             public bool FailConnect, FailProducts;   // a billing service that does not answer; a product fetch that fails
+            public string MissingProduct;            // the store does not know this product (not set up, not attached to the build)
             public override void Connect()
             {
                 if (FailConnect) { State = ConnectionState.Disconnected; ConnectCallback?.OnStoreConnectionFailed(new StoreConnectionFailureDescription("billing service unavailable")); return; }
@@ -38,7 +39,7 @@ namespace Nexus.Iap.Unity.Tests
             {
                 if (FailProducts) { ProductsCallback?.OnProductsFetchFailed(new ProductFetchFailureDescription(ProductFetchFailureReason.ProviderUnavailable, "offline")); return; }
                 var found = new List<ProductDescription>();
-                foreach (var product in products) found.Add(new ProductDescription(product.storeSpecificId, new ProductMetadata("$1.99", product.id, "", "USD", 1.99m)));
+                foreach (var product in products) if (product.id != MissingProduct) found.Add(new ProductDescription(product.storeSpecificId, new ProductMetadata("$1.99", product.id, "", "USD", 1.99m)));
                 ProductsCallback?.OnProductsFetched(found);
             }
             public bool HoldPurchases;   // answers the purchase fetch only when the test calls AnswerPurchases
@@ -432,6 +433,40 @@ namespace Nexus.Iap.Unity.Tests
                 store.AnswerPurchases();
                 yield return Until(() => adapter.OwnershipKnown, "ownership became known");
                 Assert.IsFalse(adapter.IsOwned("remove_ads"));
+                LogAssert.NoUnexpectedReceived();
+            }
+            finally { UnityIAPServices.SetStoreAsDefault(previous); }
+        }
+
+        // Issue #465: Unity IAP answers a partial fetch with success for the found products, then failure for the missing ones; the
+        // failure made the whole store unavailable, so one missing product greyed out every purchase (ChipCrisis#31, App Review 2.1(b))
+        [UnityTest]
+        public IEnumerator APartialProductFetch_KeepsTheFetchedProductPurchasable_AndOnlyTheMissingOneUnavailable()
+        {
+            string previous = UnityIAPServices.GetDefaultStore();
+            var store = UseTestStore("NexusPartialFetch", failConfirms: 0);
+            store.MissingProduct = "missing_pass";
+            try
+            {
+                var adapter = new UnityIapAdapter();
+                LogAssert.Expect(LogType.Warning, new Regex(@"^\[UnityIAP\] Products not fetched \(missing_pass\)"));
+                int answers = 0;
+                bool? ready = null;
+                adapter.Initialize(new List<NexusProduct>
+                {
+                    new NexusProduct { Id = "rewards_pass", Type = NexusProductType.NonConsumable },
+                    new NexusProduct { Id = "missing_pass", Type = NexusProductType.NonConsumable },
+                }, ok => { ready = ok; answers++; });
+                yield return Until(() => ready != null, "the start answered");
+                yield return null;
+                Assert.AreEqual((true, 1, true), (ready.Value, answers, adapter.IsAvailable), "the fetched product makes the store available, answered once");
+
+                PurchaseOutcome? bought = null, missing = null;
+                LogAssert.Expect(LogType.Warning, new Regex(@"^\[UnityIAP\] Purchase of missing_pass: Unavailable, the store returned no product"));
+                adapter.PurchaseWithOutcome("missing_pass", o => missing = o);
+                adapter.PurchaseWithOutcome("rewards_pass", o => bought = o);
+                yield return Until(() => bought != null, "the purchase answered");
+                Assert.AreEqual((PurchaseOutcome.Unavailable, PurchaseOutcome.Purchased), (missing.Value, bought.Value));
                 LogAssert.NoUnexpectedReceived();
             }
             finally { UnityIAPServices.SetStoreAsDefault(previous); }
