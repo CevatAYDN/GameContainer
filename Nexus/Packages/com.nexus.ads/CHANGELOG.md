@@ -1,5 +1,12 @@
 # Changelog
 
+## An opened ad that ends as failed counts for the gaps and caps (#470)
+
+- `AdController` recorded a show only for `Rewarded` and `Closed`. An interstitial that opened and took the focus, then ended as
+  `Failed` by the show window because its close never arrived (#180), was on screen but did not count: the next natural break
+  could show another interstitial at once. An ad that opened now counts whatever its result. Host harness `AdsCoreSuite` AC46b
+  (red before: the next show opened 1 s later; now `Blocked`).
+
 ## The validator stops a LevelPlay Google adapter that Google Mobile Ads leaves without its SDK (#462)
 
 - New check `android.admob.adapter` (Android, LevelPlay with Google Mobile Ads): **Fail** when the adapter in

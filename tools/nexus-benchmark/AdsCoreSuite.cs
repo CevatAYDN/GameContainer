@@ -1476,6 +1476,25 @@ namespace NexusBench
                     $"results away={whileAway} before the window={beforeDeadline} after={afterDeadline} all=[{string.Join(",", results)}] pending={(pending.HasValue ? pending.Value.Placement : "none")}");
             }
 
+            // An interstitial that opened and took the focus, then ended as failed by the window: it was on screen, so the gap counts
+            // from it and the next natural break does not show another one at once
+            using (var rig = new AdsRig().Running())
+            {
+                rig.Scheduler.Advance(3600); // past the first-seconds rule
+                var results = new List<AdResult>();
+                rig.Controller.Show("level_end", r => results.Add(r));
+                rig.Visibility.Visible = false;
+                rig.Scheduler.Advance(20);
+                rig.Visibility.Visible = true;
+                rig.Scheduler.Advance(wait + 0.1);
+                rig.Provider.Fill(AdFormat.Interstitial);
+                rig.Scheduler.Advance(1);
+                var next = rig.Show("level_end");
+                Check("AC46b. AnOpenedInterstitialEndedByTheWindow_CountsForTheGap",
+                    results.Count == 1 && results[0] == AdResult.Failed && next == AdResult.Blocked,
+                    $"first=[{string.Join(",", results)}] next show 1 s later={next?.ToString() ?? "open"} (expected Failed, then Blocked by the interstitial gap)");
+            }
+
             // An ad shown in the game's own window (the editor's simulator, which waits for a button) keeps the focus: no window, it waits
             using (var rig = new AdsRig().Running())
             {

@@ -283,7 +283,8 @@ namespace Nexus.Ads
                     Isolated(() => WriteReceipt(format, placement, context, out receipt), format, placement, "writing the reward receipt");
                 }
                 else KeepEarnedReward();
-                if (result == AdResult.Rewarded || result == AdResult.Closed) Isolated(() => _session.RecordShown(declared), format, placement, "recording the show");
+                // an ad that opened was on screen even when it ends as failed (its close lost): it counts for the gaps and caps
+                if (result == AdResult.Rewarded || result == AdResult.Closed || _openShowOpened) Isolated(() => _session.RecordShown(declared), format, placement, "recording the show");
                 Isolated(() => _telemetry.Record(new AdEvent(result == AdResult.Failed ? AdEventKind.ShowFailed : result == AdResult.Rewarded ? AdEventKind.Rewarded : AdEventKind.Closed, format, placement, detail)),
                     format, placement, "the telemetry sink");
                 Isolated(() => AdClosed?.Invoke(format, result), format, placement, "an AdClosed subscriber");
