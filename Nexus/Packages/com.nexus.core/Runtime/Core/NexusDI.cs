@@ -1524,6 +1524,8 @@ namespace Nexus.Core
             var namedBindings = GetOrCreateOptionalMap(ref _namedBindings);
             if (namedBindings.TryGetValue(key, out var existing) && !ReferenceEquals(existing, binding))
             {
+                // the named form of the retained singleton in SetBindingCore (#478)
+                if (CanRetainSingleton(existing, binding)) return;
                 Services.NexusLog.WarnAlways(
                     $"[Nexus] Rebinding '{key.Type.FullName}' (name '{key.Name}'): an existing registration is being replaced.");
             }
@@ -2576,6 +2578,15 @@ namespace Nexus.Core
                 Volatile.Write(ref entry.Value.Started, 1);
                 if (entry.Value.Instance == null) Resolve(entry.Key);
             }
+            // named singletons start too (#479)
+            var named = Volatile.Read(ref _namedBindings);
+            if (named != null)
+                foreach (var entry in named)
+                {
+                    if (!IsEagerStartable(entry.Key.Type, entry.Value)) continue;
+                    Volatile.Write(ref entry.Value.Started, 1);
+                    if (entry.Value.Instance == null) Resolve(entry.Key.Type, entry.Key.Name);
+                }
             Volatile.Write(ref _startablesResolved, 1);
 
             var root = GetRootContainer();
@@ -2587,6 +2598,13 @@ namespace Nexus.Core
                 if (!root.IsEagerStartable(entry.Key, entry.Value) || Interlocked.CompareExchange(ref entry.Value.Started, 1, 0) != 0) continue;
                 (routed ??= new List<object>()).Add(entry.Value.Instance ?? root.Resolve(entry.Key));
             }
+            var rootNamed = Volatile.Read(ref root._namedBindings);
+            if (rootNamed != null)
+                foreach (var entry in rootNamed)
+                {
+                    if (!root.IsEagerStartable(entry.Key.Type, entry.Value) || Interlocked.CompareExchange(ref entry.Value.Started, 1, 0) != 0) continue;
+                    (routed ??= new List<object>()).Add(entry.Value.Instance ?? root.Resolve(entry.Key.Type, entry.Key.Name));
+                }
             return routed;
         }
 

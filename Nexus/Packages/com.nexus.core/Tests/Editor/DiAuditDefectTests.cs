@@ -109,6 +109,27 @@ namespace Nexus.Editor.Tests
         }
 
         [Test]
+        public async Task ANamedSingletonStartableASceneBindsAfterTheRootStarted_StartsOnce()
+        {
+            LateStartable.Starts = 0;
+            var global = ContextFactory.Create(null, NewData()).OwnsContextData();
+            try
+            {
+                global.Configure();
+                await global.InitializeLifecycleAsync(global.ConfiguredLifecycles, CancellationToken.None);
+
+                var scene = ContextFactory.Create(global, NewData()).OwnsContextData();
+                scene.GetOrCreateBuilder().Bind<LateStartable>("a", Lifetime.Singleton);
+                scene.Configure();
+                await scene.InitializeLifecycleAsync(scene.ConfiguredLifecycles, CancellationToken.None);
+                scene.Dispose();
+
+                Assert.AreEqual(1, LateStartable.Starts);
+            }
+            finally { global.Dispose(); }
+        }
+
+        [Test]
         public void ACycleThroughABindingSharedByTwoKeys_FailsAtOnceAsACycle()
         {
             using var container = new NexusDI();

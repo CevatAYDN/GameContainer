@@ -141,6 +141,8 @@ namespace NexusBench
             Test_ContextBuilder_LifetimeOverloads_ConfigureAndDispose();
             Test_Scoped_PostConstructThrows_InstanceIsEnded_AndErrorReachesCaller();
             Test_Scoped_EndedAfterAFailedPostConstruct_IsNotReinjected();
+            Test_NamedSingleton_BoundAgainByTheNextChild_KeepsItsOneInstance();
+            Test_NamedSingletonStartable_RoutedToTheRoot_IsStartedOnce();
 
             Console.WriteLine();
             Console.WriteLine(_failures == 0
@@ -476,6 +478,60 @@ namespace NexusBench
                 try { root.Dispose(); } catch (Exception ex) { Console.WriteLine($"[LifetimeScope] root.Dispose teardown: {ex.Message}"); }
             }
             Report("LT11. Scoped_EndedAfterAFailedPostConstruct_IsNotReinjected", ok, detail);
+        }
+
+        private sealed class NamedSceneSingleton
+        {
+            public static int Constructed;
+            public NamedSceneSingleton() => Constructed++;
+        }
+
+        private sealed class NamedStartable : IStartable
+        {
+            public static int Starts;
+            public void Start() => Starts++;
+        }
+
+        private static void Test_NamedSingleton_BoundAgainByTheNextChild_KeepsItsOneInstance()
+        {
+            NamedSceneSingleton.Constructed = 0;
+            var root = new NexusDI();
+            bool ok = false;
+            string detail;
+            try
+            {
+                var firstScene = root.CreateChildScope(scope => scope.Bind<NamedSceneSingleton>("a", Lifetime.Singleton));
+                var first = firstScene.Resolve<NamedSceneSingleton>("a");
+                firstScene.Dispose();
+                var secondScene = root.CreateChildScope(scope => scope.Bind<NamedSceneSingleton>("a", Lifetime.Singleton));
+                var second = secondScene.Resolve<NamedSceneSingleton>("a");
+                ok = ReferenceEquals(first, second) && NamedSceneSingleton.Constructed == 1;
+                detail = $"same={ReferenceEquals(first, second)} constructed={NamedSceneSingleton.Constructed} (expect True 1)";
+            }
+            catch (Exception ex) { detail = $"EXCEPTION: {ex.GetType().Name}: {ex.Message}"; }
+            finally { try { root.Dispose(); } catch (Exception ex) { Console.WriteLine($"[LifetimeScope] root.Dispose teardown: {ex.Message}"); } }
+            Report("LT12. NamedSingleton_BoundAgainByTheNextChild_KeepsItsOneInstance", ok, detail);
+        }
+
+        private static void Test_NamedSingletonStartable_RoutedToTheRoot_IsStartedOnce()
+        {
+            NamedStartable.Starts = 0;
+            var root = new NexusDI();
+            bool ok = false;
+            string detail;
+            try
+            {
+                root.ResolveStartableSingletons(); // the root has started
+                var scene = root.CreateChildScope(s => s.Bind<NamedStartable>("a", Lifetime.Singleton));
+                var routed = scene.ResolveStartableSingletons();
+                var again = scene.ResolveStartableSingletons();
+                int count = routed?.Count ?? 0;
+                ok = count == 1 && (again?.Count ?? 0) == 0;
+                detail = $"routed={count} routedAgain={again?.Count ?? 0} (expect 1 0)";
+            }
+            catch (Exception ex) { detail = $"EXCEPTION: {ex.GetType().Name}: {ex.Message}"; }
+            finally { try { root.Dispose(); } catch (Exception ex) { Console.WriteLine($"[LifetimeScope] root.Dispose teardown: {ex.Message}"); } }
+            Report("LT13. NamedSingletonStartable_RoutedToTheRoot_IsStartedOnce", ok, detail);
         }
 
         private static string ResolveError(NexusDI di)

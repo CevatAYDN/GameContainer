@@ -123,6 +123,20 @@ namespace Nexus.Editor.Tests
         }
 
         [Test]
+        public void ANamedLifetimeSingletonBoundAgainByTheNextChild_KeepsItsOneInstance_WithoutAWarning()
+        {
+            using var root = new NexusDI();
+            var firstScene = root.CreateChildScope(scope => scope.Bind<SceneSingleton>("a", Lifetime.Singleton));
+            var first = firstScene.Resolve<SceneSingleton>("a");
+            firstScene.Dispose();
+
+            using var secondScene = root.CreateChildScope(scope => scope.Bind<SceneSingleton>("a", Lifetime.Singleton));
+            Assert.AreSame(first, secondScene.Resolve<SceneSingleton>("a"));
+            Assert.AreEqual(1, SceneSingleton.Constructed);
+            LogAssert.NoUnexpectedReceived();
+        }
+
+        [Test]
         public void ALifetimeSingletonThatNeedsABindingOnlyItsChildHas_IsReported()
         {
             using var root = new NexusDI();
