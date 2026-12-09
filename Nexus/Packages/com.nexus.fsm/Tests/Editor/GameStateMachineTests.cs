@@ -109,6 +109,97 @@ namespace Nexus.Editor.Tests
             await task;
         }
 
+        // A state that asks for another state from inside its own OnEnterAsync/OnExitAsync (#506). Un-awaited it always
+        // worked: the running transition is superseded (its state exits), then the requested state enters. Awaited it waited
+        // for the very callback that had to return first.
+        private abstract class ScriptedState : IGameState
+        {
+            public System.Collections.Generic.List<string> Log;
+            public Func<CancellationToken, ValueTask> Enter, Exit;
+            public ValueTask OnEnterAsync(object args, CancellationToken ct) { Log.Add(GetType().Name + ".enter"); return Enter?.Invoke(ct) ?? default; }
+            public ValueTask OnExitAsync(CancellationToken ct) { Log.Add(GetType().Name + ".exit"); return Exit?.Invoke(ct) ?? default; }
+            public void OnTick(float deltaTime) { }
+        }
+        private sealed class BootScripted : ScriptedState { }
+        private sealed class MenuScripted : ScriptedState { }
+
+        private const string BootThenMenu = "BootScripted.enter,BootScripted.exit,MenuScripted.enter";
+
+        private static async Task<(GameStateMachine fsm, MenuScripted menu, string sequence)> RunNested(
+            bool fromExit, Func<GameStateMachine, CancellationToken, ValueTask> request, Action<MenuScripted> setUpMenu = null)
+        {
+            var log = new System.Collections.Generic.List<string>();
+            var fsm = new GameStateMachine();
+            var boot = new BootScripted { Log = log };
+            var menu = new MenuScripted { Log = log };
+            setUpMenu?.Invoke(menu);
+            fsm.RegisterState(boot);
+            fsm.RegisterState(menu);
+            Task first;
+            if (fromExit)
+            {
+                boot.Exit = ct => request(fsm, ct);
+                await Within(fsm.ChangeStateAsync<BootScripted>(), "the first enter");
+                first = fsm.ChangeStateAsync<MenuScripted>(); // the exit of Boot asks for Menu itself
+            }
+            else
+            {
+                boot.Enter = ct => request(fsm, ct);
+                first = fsm.ChangeStateAsync<BootScripted>();
+            }
+            await Within(first, "the transition that runs the state callback");
+            // The requested transition is queued behind the one above: wait until it has run (a failed enter also exits).
+            int steps = menu.Enter != null ? 4 : 3;
+            for (int i = 0; i < 100 && log.Count < steps; i++) await Task.Delay(20);
+            return (fsm, menu, string.Join(",", log));
+        }
+
+        private static readonly Func<GameStateMachine, CancellationToken, ValueTask> Unawaited =
+            (fsm, ct) => { _ = fsm.ChangeStateAsync<MenuScripted>(); return default; };
+        private static readonly Func<GameStateMachine, CancellationToken, ValueTask> Awaited =
+            async (fsm, ct) => { await fsm.ChangeStateAsync<MenuScripted>(); };
+        private static readonly Func<GameStateMachine, CancellationToken, ValueTask> AwaitedWithToken =
+            async (fsm, ct) => { await fsm.ChangeStateAsync(typeof(MenuScripted), ct); };
+
+        [TestCase(false)]
+        [TestCase(true)]
+        public async Task AnUnawaitedRequestInsideACallback_ExitsTheRunningState_ThenEntersTheRequestedOne(bool fromExit)
+        {
+            var (fsm, menu, sequence) = await RunNested(fromExit, Unawaited);
+            using (fsm) { Assert.AreEqual(BootThenMenu, sequence); Assert.AreSame(menu, fsm.CurrentState); }
+        }
+
+        [TestCase(false)]
+        [TestCase(true)]
+        public async Task AnAwaitedRequestInsideACallback_DoesNotDeadlock_AndGivesTheSequenceOfTheUnawaitedOne(bool fromExit)
+        {
+            var (fsm, menu, sequence) = await RunNested(fromExit, Awaited);
+            using (fsm) { Assert.AreEqual(BootThenMenu, sequence); Assert.AreSame(menu, fsm.CurrentState); }
+        }
+
+        [TestCase(false)]
+        [TestCase(true)]
+        public async Task AnAwaitedRequestWithTheTokenTheStateReceived_EndsInTheRequestedState_NotInASilentDrop(bool fromExit)
+        {
+            var (fsm, menu, sequence) = await RunNested(fromExit, AwaitedWithToken);
+            using (fsm) { Assert.AreEqual(BootThenMenu, sequence); Assert.AreSame(menu, fsm.CurrentState); }
+        }
+
+        [TestCase(false)]
+        [TestCase(true)]
+        public async Task AQueuedRequestWhoseEnterThrows_IsLogged_AndTheMachineStaysUsable(bool fromExit)
+        {
+            UnityEngine.TestTools.LogAssert.Expect(UnityEngine.LogType.Exception, new System.Text.RegularExpressions.Regex("queued enter"));
+            var (fsm, menu, sequence) = await RunNested(fromExit, Awaited, m => m.Enter = ct => throw new InvalidOperationException("queued enter"));
+            using (fsm)
+            {
+                Assert.AreEqual(BootThenMenu + ",MenuScripted.exit", sequence, "the failed enter exits what it entered");
+                menu.Enter = null;
+                await Within(fsm.ChangeStateAsync<MenuScripted>(), "a later change");
+                Assert.AreSame(menu, fsm.CurrentState);
+            }
+        }
+
         [Test]
         public async Task ATransitionSupersededWhileEntering_ExitsTheStateItEntered_AndEachStateIsExitedOnce()
         {

@@ -199,6 +199,40 @@ namespace Nexus.Capture.Tests
             Assert.That(hooks.GodModeEnabled, Is.False);
         }
 
+        // A game hook that throws on restore stopped Close at the first step: recording stayed on, the open event never reached the free
+        // camera and the ad suppression, and Capture stayed open.
+        [Test]
+        public void Close_RestoresEverythingElse_WhenTheGameHookThrows()
+        {
+            CaptureModeService.RegisterHooks(new ThrowingOffHooks());
+            CaptureModeService.Open();
+            CaptureModeService.ToggleGodMode();
+            CaptureModeService.SetRecording(true);
+            bool closedEventSeen = false;
+            void OnOpen(bool open) { if (!open) closedEventSeen = true; }
+            CaptureModeService.OpenChanged += OnOpen;
+            try
+            {
+                LogAssert.Expect(LogType.Warning, new System.Text.RegularExpressions.Regex(@"^\[Nexus Capture\] A capture hook failed"));
+                CaptureModeService.Close();
+
+                Assert.That(CaptureModeService.IsOpen, Is.False);
+                Assert.That(CaptureModeService.IsRecording, Is.False);
+                Assert.That(closedEventSeen, Is.True, "OpenChanged(false) drives the free camera and the ad suppression back");
+            }
+            finally { CaptureModeService.OpenChanged -= OnOpen; }
+        }
+
+        private sealed class ThrowingOffHooks : ICaptureHooks
+        {
+            public string GameName => "TestGame";
+            public void SetGodMode(bool on) { if (!on) throw new System.InvalidOperationException("the game's hook failed"); }
+            public int LevelCount => 0;
+            public void JumpToLevel(int index) { }
+            public IReadOnlyList<string> Presets => new string[0];
+            public void ApplyPreset(int index) { }
+        }
+
         [Test]
         public void Overlay_IsHiddenWhileRecording_AndShownAfter()
         {

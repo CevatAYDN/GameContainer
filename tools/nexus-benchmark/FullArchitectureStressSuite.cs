@@ -308,6 +308,7 @@ namespace NexusBench
             Test_GameStateMachine_ThrowingCancellationCallback_DoesNotStallTheNextTransition();
             Test_GameStateMachine_ThrowingCancellationLogger_DisposesTokenAndDoesNotStallTheNextTransition();
             Test_GameStateMachine_CallerCancelledDuringAnEnter_DoesNotCommitTheState();
+            Test_GameStateMachine_ARequestInsideAStateCallback_RunsAfterTheRunningTransition();
             Test_HybridQueue_MultiThreaded_8Workers_Stress();
             Test_PluginSystem_DecoratorChain_Interceptor_Stress();
             Test_DecoratorChain_Order_And_CacheInvalidation();
@@ -938,6 +939,99 @@ namespace NexusBench
             {
                 Report("6d. GameStateMachine_ThrowingCancellationLogger_DisposesTokenAndDoesNotStallTheNextTransition",
                     false, $"threw {ex.GetType().Name}: {ex.Message}");
+            }
+            finally
+            {
+                ctx.Dispose();
+            }
+        }
+
+        // ---------------------------------------------------------------------
+        // 6e. A state that asks for another state from inside its OnEnterAsync/OnExitAsync: un-awaited it always worked;
+        //     awaited it waited for the very callback that had to return first (#506). Every form must give one sequence.
+        // ---------------------------------------------------------------------
+        private abstract class FsmScripted : IGameState
+        {
+            public List<string> Log;
+            public Func<CancellationToken, ValueTask> Enter, Exit;
+            public ValueTask OnEnterAsync(object args, CancellationToken ct) { Log.Add(GetType().Name + ".enter"); return Enter?.Invoke(ct) ?? default; }
+            public ValueTask OnExitAsync(CancellationToken ct) { Log.Add(GetType().Name + ".exit"); return Exit?.Invoke(ct) ?? default; }
+            public void OnTick(float deltaTime) { }
+        }
+        private sealed class FsmBoot : FsmScripted { }
+        private sealed class FsmMenu : FsmScripted { }
+        private sealed class FsmOther : FsmScripted { }
+
+        // mode: 0 un-awaited, 1 awaited, 2 awaited with the token the state received, 3 awaited and the requested state's enter throws.
+        private static string FsmNestedScenario(bool fromExit, int mode, CaptureLogger logger, out bool usable)
+        {
+            var log = new List<string>();
+            var fsm = new GameStateMachine();
+            var boot = new FsmBoot { Log = log };
+            var menu = new FsmMenu { Log = log };
+            var other = new FsmOther { Log = log };
+            fsm.RegisterState(boot); fsm.RegisterState(menu); fsm.RegisterState(other);
+            Func<CancellationToken, ValueTask> request = mode switch
+            {
+                0 => ct => { _ = fsm.ChangeStateAsync<FsmMenu>(); return default; },
+                2 => async ct => { await fsm.ChangeStateAsync(typeof(FsmMenu), ct); },
+                _ => async ct => { await fsm.ChangeStateAsync<FsmMenu>(); },
+            };
+            if (mode == 3) menu.Enter = ct => throw new InvalidOperationException("fsm-queued-enter");
+            Task first;
+            if (fromExit)
+            {
+                boot.Exit = request;
+                if (FsmOutcome(fsm.ChangeStateAsync<FsmBoot>()) != "completed") { usable = false; return "boot enter stalled"; }
+                first = fsm.ChangeStateAsync<FsmOther>();
+            }
+            else
+            {
+                boot.Enter = request;
+                first = fsm.ChangeStateAsync<FsmBoot>();
+            }
+            string outcome = FsmOutcome(first);
+            for (int i = 0; i < 100 && outcome == "completed" && fsm.CurrentState != menu && mode != 3; i++) Thread.Sleep(10);
+            if (mode == 3) Thread.Sleep(100);
+            string current = fsm.CurrentState?.GetType().Name ?? "null";
+            string sequence = string.Join(",", log);
+            // The machine stays usable: a later change from outside completes.
+            usable = outcome == "completed" && FsmOutcome(fsm.ChangeStateAsync<FsmOther>()) == "completed" && fsm.CurrentState == other;
+            return $"{outcome} current={current} sequence=[{sequence}]";
+        }
+
+        private static void Test_GameStateMachine_ARequestInsideAStateCallback_RunsAfterTheRunningTransition()
+        {
+            var ctx = NexusTestHarness.CreateContext();
+            var logger = new CaptureLogger();
+            ctx.Context.Container.BindInstance<ILoggerService>(logger);
+            try
+            {
+                const string enterWant = "completed current=FsmMenu sequence=[FsmBoot.enter,FsmBoot.exit,FsmMenu.enter]";
+                const string exitWant = "completed current=FsmMenu sequence=[FsmBoot.enter,FsmBoot.exit,FsmMenu.enter]";
+                var results = new List<string>();
+                bool ok = true;
+                for (int mode = 0; mode <= 2; mode++)
+                    foreach (bool fromExit in new[] { false, true })
+                    {
+                        string got = FsmNestedScenario(fromExit, mode, logger, out bool usable);
+                        bool match = got == (fromExit ? exitWant : enterWant) && usable;
+                        ok &= match;
+                        results.Add($"{(fromExit ? "exit" : "enter")}/mode{mode}: {got} usable={usable}");
+                    }
+                foreach (bool fromExit in new[] { false, true })
+                {
+                    logger.Errors.Clear();
+                    string got = FsmNestedScenario(fromExit, 3, logger, out bool usable);
+                    bool logged = logger.Errors.Exists(e => e.Contains("fsm-queued-enter"));
+                    ok &= logged && usable && got.Contains("sequence=[FsmBoot.enter,FsmBoot.exit,FsmMenu.enter,FsmMenu.exit]");
+                    results.Add($"{(fromExit ? "exit" : "enter")}/mode3: {got} logged={logged} usable={usable}");
+                }
+                Report("6e. GameStateMachine_A_Request_Inside_A_State_Callback_Runs_After_The_Running_Transition", ok, string.Join(" | ", results));
+            }
+            catch (Exception ex)
+            {
+                Report("6e. GameStateMachine_A_Request_Inside_A_State_Callback_Runs_After_The_Running_Transition", false, $"threw {ex.GetType().Name}: {ex.Message}");
             }
             finally
             {

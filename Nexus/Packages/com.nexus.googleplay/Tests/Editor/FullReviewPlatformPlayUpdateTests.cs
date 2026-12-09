@@ -1,11 +1,14 @@
 #if NEXUS_PLAY_APPUPDATE
 using System;
 using System.Threading;
+using System.Text.RegularExpressions;
 using System.Threading.Tasks;
 using Google.Play.AppUpdate;
 using Nexus.Core.Services;
 using Nexus.GooglePlay.AppUpdate;
 using NUnit.Framework;
+using UnityEngine;
+using UnityEngine.TestTools;
 using UnityEditor.PackageManager;
 
 namespace Nexus.Editor.Tests
@@ -95,6 +98,28 @@ namespace Nexus.Editor.Tests
             catch (OperationCanceledException) { cancelled = true; }
             Assert.That(cancelled, Is.True);
             Assert.That(request.IsDone, Is.False);
+        }
+
+        // After a caller-cancelled flexible update the SDK request lives on, and Google's manager throws "Another update flow is
+        // already in progress" from the next start. A manager that throws stands for it: the contract is an outcome and a log line.
+        [Test]
+        public async Task StartUpdate_WhenGoogleThrows_ReturnsFailedAndLogsInEveryBuild()
+        {
+            var previous = PlayAppUpdateService.CreateManager;
+            PlayAppUpdateService.ResetSharedManagerForTests();
+            PlayAppUpdateService.CreateManager = () =>
+                (AppUpdateManager)System.Runtime.Serialization.FormatterServices.GetUninitializedObject(typeof(AppUpdateManager));
+            try
+            {
+                LogAssert.Expect(LogType.Warning, new Regex(@"^\[GooglePlay\] The in-app update could not start"));
+                var outcome = await new PlayAppUpdateService().StartUpdateAsync(AppUpdateFlow.Flexible, CancellationToken.None);
+                Assert.That(outcome, Is.EqualTo(AppUpdateOutcome.Failed));
+            }
+            finally
+            {
+                PlayAppUpdateService.CreateManager = previous;
+                PlayAppUpdateService.ResetSharedManagerForTests();
+            }
         }
 
         [TestCase(AppUpdateStatus.Failed, AppUpdateErrorCode.ErrorUpdateFailed)]

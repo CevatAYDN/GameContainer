@@ -334,17 +334,24 @@ namespace Nexus.Capture
         /// </summary>
         internal static void RestoreAll()
         {
-            RestoreTime();
-            RestoreUi();
-            RestoreHooks();
-            RestoreRecording();
+            // Each step on its own: a game hook or a subscriber that throws must not leave the rest unrestored.
+            Guard("time", RestoreTime);
+            Guard("the UI", RestoreUi);
+            Guard("the game hooks", RestoreHooks);
+            Guard("recording", RestoreRecording);
 
             if (IsOpen)
             {
                 IsOpen = false;
-                OpenChanged?.Invoke(false);
-                StateChanged?.Invoke();
+                Guard("the open event", () => OpenChanged?.Invoke(false));
+                Guard("the state event", () => StateChanged?.Invoke());
             }
+        }
+
+        private static void Guard(string step, Action restore)
+        {
+            try { restore(); }
+            catch (Exception ex) { NexusLog.WarnAlways($"[Nexus Capture] A capture hook failed while restoring {step}: {ex}"); }
         }
 
         private static void CaptureOriginalTime()

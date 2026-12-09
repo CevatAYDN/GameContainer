@@ -97,6 +97,15 @@ namespace Nexus.Core.FSM
         private IGameState _currentState;
         // The latest transition; the next one waits for it, so the one it supersedes exits what it entered first (issue #192).
         private Task _tail;
+        // The done task of the transition whose state callbacks the current async flow runs in: a change requested from
+        // inside them must not wait for it, the callback is what completes it (#506).
+        private readonly AsyncLocal<RunningTransition> _runningTransition = new AsyncLocal<RunningTransition>();
+
+        private sealed class RunningTransition
+        {
+            public Task Done;
+            public CancellationToken Token;
+        }
         private Type _errorStateType;
         private int _configurationVersion;
         /// <summary>Changes only when state registration or the error-state configuration changes.</summary>
@@ -180,7 +189,32 @@ namespace Nexus.Core.FSM
             return ChangeStateAsync(stateType, CancellationToken.None, args);
         }
 
-        public async Task ChangeStateAsync(Type stateType, CancellationToken ct, object args = null)
+        public Task ChangeStateAsync(Type stateType, CancellationToken ct, object args = null)
+        {
+            var running = _runningTransition.Value;
+            if (running == null || running.Done.IsCompleted) return ChangeStateCoreAsync(stateType, ct, args);
+
+            // Called from a state's OnEnterAsync/OnExitAsync: the request supersedes the running transition, as any newer
+            // one does (the state is exited, as for a request made without awaiting), but it cannot be awaited here, because
+            // the callback that awaits it is what lets the transition finish. It is queued behind it and the call returns at
+            // once (#506). The token the state received is cancelled by that very supersession, so it cannot bound the request.
+            if (ct == running.Token) ct = CancellationToken.None;
+            _ = ObserveFaultAsync(ChangeStateCoreAsync(stateType, ct, args));
+            return Task.CompletedTask;
+        }
+
+        // Nobody awaits the queued transition, so a failure is logged instead of going unobserved (#321, #334).
+        private static async Task ObserveFaultAsync(Task queued)
+        {
+            try { await queued; }
+            catch (Exception ex)
+            {
+                if (NexusRuntime.Logger != null) NexusRuntime.Logger.LogException(ex);
+                else UnityEngine.Debug.LogException(ex);
+            }
+        }
+
+        private async Task ChangeStateCoreAsync(Type stateType, CancellationToken ct, object args)
         {
             IGameState nextState;
             lock (_statesLock)
@@ -237,6 +271,7 @@ namespace Nexus.Core.FSM
             // so no state is entered and exited at once and each entered state is exited once (issue #192).
             var done = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
             var previous = Interlocked.Exchange(ref _tail, done.Task);
+            _runningTransition.Value = new RunningTransition { Done = done.Task, Token = token };
 
             var status = StateTransitionStatus.Success;
             string toName = nextState.GetType().Name;

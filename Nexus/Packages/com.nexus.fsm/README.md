@@ -33,6 +33,10 @@ A newer transition cancels the one in progress and waits for it to finish; a sup
 exits the state it entered, so every entered state is exited exactly once. Between a state's exit and
 the next state's enter `CurrentState` is null and `Tick` ticks nothing. `SetErrorState` throws for a
 state that is not registered yet, so register the error state first.
+A change requested from inside a state's `OnEnterAsync` or `OnExitAsync`, awaited or not, supersedes the running
+transition (its state exits) and the requested state enters after it; an awaited request returns at once, because
+waiting for that transition would wait for the callback itself, and its failure is logged. Only requests made in the
+state's own async flow are recognised: one started elsewhere that the state then awaits still waits.
 The superseded state is also exited when its pending enter finishes with an ordinary
 exception, including after `Dispose` (#347). That exit is awaited before the next
 transition can enter; a stale failure never starts the configured error state.

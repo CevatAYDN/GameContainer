@@ -44,6 +44,18 @@ namespace Nexus.GooglePlay.AppUpdate
 
         public async ValueTask<AppUpdateOutcome> StartUpdateAsync(AppUpdateFlow flow, CancellationToken ct)
         {
+            try { return await StartAsync(flow, ct); }
+            // The manager throws "Another update flow is already in progress" while a caller-cancelled flexible update still
+            // runs in the SDK (#507): the contract is an outcome and a log line, not Google's exception.
+            catch (Exception ex) when (!(ex is OperationCanceledException))
+            {
+                NexusLog.WarnAlways($"[GooglePlay] The in-app update could not start: {ex.Message}");
+                return AppUpdateOutcome.Failed;
+            }
+        }
+
+        private static async ValueTask<AppUpdateOutcome> StartAsync(AppUpdateFlow flow, CancellationToken ct)
+        {
             // Google's AppUpdateInfo starts one flow only, so each start reads a fresh one.
             var read = await PlayOperations.Wait(Manager.GetAppUpdateInfo(), ct);
             if (!read.IsSuccessful) return Report("check for an update", read.Error);
