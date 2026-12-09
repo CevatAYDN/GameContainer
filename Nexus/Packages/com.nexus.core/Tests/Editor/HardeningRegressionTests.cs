@@ -297,6 +297,16 @@ namespace Nexus.Editor.Tests
             Assert.IsTrue(cancelled);
         }
 
+        // Audit 2026-12-09: Earn and SetBalance returned silently after Dispose, so a late reward vanished without a line (#164)
+        [Test]
+        public void EarnAfterDispose_IsLoggedInEveryBuild()
+        {
+            var economy = new EconomyService { PlayerPrefsService = new InMemoryPlayerPrefsService() };
+            economy.Dispose();
+            UnityEngine.TestTools.LogAssert.Expect(LogType.Warning, new System.Text.RegularExpressions.Regex(@"\[Economy\] Earn\('coin', 5\) after Dispose"));
+            economy.Earn("coin", 5);
+        }
+
         [Test]
         public void ThrowingCancellation_StillDisposesAndUnregistersContext()
         {

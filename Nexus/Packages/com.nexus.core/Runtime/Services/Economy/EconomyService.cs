@@ -286,9 +286,18 @@ namespace Nexus.Core.Services
             return true;
         }
 
+        // A late call (a reward callback while the context closes) is dropped, and every build says so (#164).
+        private bool WarnIfEnded<T>(string operation, string currencyId, T amount) // generic: the hot path does not box
+        {
+            if (!_disposed && !_disposing) return false;
+            NexusLog.WarnAlways($"[Economy] {operation}('{currencyId}', {amount}) after Dispose: ignored.");
+            return true;
+        }
+
         public void Earn(string currencyId, long amount, string reason = "")
         {
             RequirePositive(amount);
+            if (WarnIfEnded("Earn", currencyId, amount)) return;
             PrefetchSaved(currencyId);
             lock (_balanceLock)
             {
@@ -307,6 +316,7 @@ namespace Nexus.Core.Services
         public void SetBalance(string currencyId, long amount)
         {
             RequireNonnegative(amount);
+            if (WarnIfEnded("SetBalance", currencyId, amount)) return;
             PrefetchSaved(currencyId);
             lock (_balanceLock)
             {
@@ -677,6 +687,7 @@ namespace Nexus.Core.Services
             var validator = RequireBigValidator();
             amount = Normalize(amount);
 
+            if (WarnIfEnded("EarnBig", currencyId, amount)) return;
             PrefetchSaved(currencyId);
             lock (_balanceLock)
             {
@@ -695,6 +706,7 @@ namespace Nexus.Core.Services
             RequireNonnegative(amount);
             RequireBigValidator();
             amount = Normalize(amount);
+            if (WarnIfEnded("SetBigBalance", currencyId, amount)) return;
             PrefetchSaved(currencyId);
             lock (_balanceLock)
             {
