@@ -23,6 +23,11 @@
             "name": "com.unity.purchasing",
             "expression": "5.4.4",
             "define": "NEXUS_UNITY_IAP"
+        },
+        {
+            "name": "com.unity.purchasing",
+            "expression": "5.5.0",
+            "define": "NEXUS_FULL_REVIEW_IAP_550"
         }
     ],
     "noEngineReferences": false

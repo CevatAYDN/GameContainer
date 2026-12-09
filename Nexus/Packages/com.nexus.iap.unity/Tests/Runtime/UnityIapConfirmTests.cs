@@ -19,6 +19,10 @@ namespace Nexus.Iap.Unity.Tests
     /// scene loads and keeps an object with DontDestroyOnLoad, so it does not run in an EditMode test.</summary>
     public sealed class UnityIapConfirmTests
     {
+        // The granted-order record (#474) lives in PlayerPrefs and outlives a test: each test starts and ends without one.
+        [SetUp, TearDown]
+        public void ClearGrantedRecord() => PlayerPrefs.DeleteKey(UnityIapAdapter.GrantedLedgerKey);
+
         // A store plugged into Unity IAP through its custom-store API (UnityIAPServices.AddNewCustomStore): it connects, knows every
         // product, sells it, and refuses the first FailConfirms confirms the way Google Play does without a connection.
         private sealed class ConfirmTestStore : Store

@@ -6,6 +6,7 @@ using System.Runtime.CompilerServices;
 using System.Threading.Tasks;
 using Nexus.Core;
 using Nexus.Core.Services;
+using UnityEngine;
 using UnityEngine.Purchasing;
 using NexusProduct = Nexus.Core.Services.ProductDefinition;
 using NexusProductType = Nexus.Core.Services.ProductType;
@@ -47,6 +48,9 @@ namespace Nexus.Iap.Unity
         // Orders granted to the player and sent for confirmation, by transaction id, until the store confirms them (issue #172)
         private readonly Dictionary<string, PendingOrder> _unconfirmed = new();
         private readonly Dictionary<string, int> _confirmAttempts = new();
+        // Transaction ids of orders the game was granted and the store has not confirmed, kept across restarts (issue #474).
+        // shortcut: PlayerPrefs, because the factory builds the adapter without services; a game that wipes PlayerPrefs loses it.
+        internal const string GrantedLedgerKey = "nexus.iap.unity.granted";
 
         /// <summary>The wait before each new confirm of an order the store refused. After the last one the adapter warns and leaves
         /// the order to the next purchase fetch (each start and <see cref="Restore"/>).</summary>
@@ -273,9 +277,10 @@ namespace Nexus.Iap.Unity
             // An order for another product (a deferred payment approved, a promo code, and on Google Play and the App Store every
             // pending order a fetch finds, which Unity IAP routes here first) is not the waiting request's answer: an owned product is
             // reported through Changed, a consumable through UnrequestedPurchase, and without a handler the order is kept (#204).
-            bool answers = Answers(order);
+            // An order in the durable record was granted in an earlier session: it never answers a new request (#474)
+            bool answers = !IsGranted(order) && Answers(order);
             bool wasTracked = IsTracked(order);
-            if (!answers && !wasTracked && !GrantUnrequested(order)) { Changed?.Invoke(); return; }
+            if (!answers && !wasTracked && !IsGranted(order) && !GrantUnrequested(order)) { Changed?.Invoke(); return; }
             Track(order);   // before Complete: the game told Purchased sees the purchase as not yet confirmed
             // The game records ownership before the order is acknowledged with the store.
             try
@@ -293,6 +298,7 @@ namespace Nexus.Iap.Unity
                 }
                 throw;
             }
+            RecordGranted(order?.Info?.TransactionID);   // after the grant, before the confirm: a restart in between must not grant again
             Changed?.Invoke();
             Confirm(order);
         }
@@ -303,19 +309,81 @@ namespace Nexus.Iap.Unity
             foreach (var order in orders.DeferredOrders) Defer(order, true);
             foreach (var order in orders.ConfirmedOrders) Own(order);
             var confirm = new List<PendingOrder>();
+            var stillPending = new HashSet<string>();
             foreach (var order in orders.PendingOrders)
             {
+                // every listed order is still pending, also one whose cart cannot be finished yet: its record must stay
+                if (!string.IsNullOrEmpty(order.Info?.TransactionID)) stillPending.Add(order.Info.TransactionID);
                 if (!CanFinishConsumables(order)) continue;
                 Own(order);
-                // an order granted in this session (its confirm is being retried, or OnPending just took it) is not granted again
-                if (!IsTracked(order) && !GrantUnrequested(order)) continue;
+                // an order granted in this session (its confirm is being retried, or OnPending just took it) or in an earlier one
+                // (the durable record) is not granted again
+                if (!IsTracked(order) && !IsGranted(order) && !GrantUnrequested(order)) continue;
                 Track(order);
+                RecordGranted(order.Info?.TransactionID);
                 confirm.Add(order);
             }
+            stillPending.UnionWith(_unconfirmed.Keys);   // granted in this session, its confirm still running
+            PruneGranted(stillPending);
             OwnershipKnown = true;
             Changed?.Invoke();
             foreach (var order in confirm) Confirm(order);
             FinishRestore(true);
+        }
+
+        private static HashSet<string> ReadGranted()
+        {
+            try
+            {
+                string raw = PlayerPrefs.GetString(GrantedLedgerKey, "");
+                return new HashSet<string>(raw.Split(new[] { '\n' }, StringSplitOptions.RemoveEmptyEntries));
+            }
+            catch (Exception e)
+            {
+                Warn($"The granted-order record could not be read: {e.GetType().Name}: {e.Message}. A restart may grant an unconfirmed order again.");
+                return new HashSet<string>();
+            }
+        }
+
+        private static void WriteGranted(HashSet<string> ids)
+        {
+            try
+            {
+                PlayerPrefs.SetString(GrantedLedgerKey, string.Join("\n", ids));
+                PlayerPrefs.Save();
+            }
+            catch (Exception e)
+            {
+                Warn($"The granted-order record could not be written: {e.GetType().Name}: {e.Message}. A restart before the store confirms may grant the order again.");
+            }
+        }
+
+        private static bool IsGranted(PendingOrder order)
+        {
+            string id = order?.Info?.TransactionID;
+            return !string.IsNullOrEmpty(id) && ReadGranted().Contains(id);
+        }
+
+        private static void RecordGranted(string id)
+        {
+            if (string.IsNullOrEmpty(id)) return;
+            var ids = ReadGranted();
+            if (ids.Add(id)) WriteGranted(ids);
+        }
+
+        private static void ForgetGranted(string id)
+        {
+            if (string.IsNullOrEmpty(id)) return;
+            var ids = ReadGranted();
+            if (ids.Remove(id)) WriteGranted(ids);
+        }
+
+        // A successful fetch lists every pending order: a recorded id it no longer lists is not unconfirmed any more (consumed
+        // elsewhere, refunded), so the record stays bounded to unconfirmed ids.
+        private static void PruneGranted(HashSet<string> stillPending)
+        {
+            var ids = ReadGranted();
+            if (ids.RemoveWhere(id => !stillPending.Contains(id)) > 0) WriteGranted(ids);
         }
 
         private bool IsTracked(PendingOrder order)
@@ -429,6 +497,7 @@ namespace Nexus.Iap.Unity
                 }
                 return;
             }
+            ForgetGranted(id);
             if (!string.IsNullOrEmpty(id) && _unconfirmed.Remove(id))
             {
                 _confirmAttempts.Remove(id);

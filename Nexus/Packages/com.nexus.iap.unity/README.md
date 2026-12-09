@@ -64,8 +64,19 @@ If the requested delivery callback throws, the adapter does not confirm or remem
 new order as granted (#381). A later fetch offers it through the recovery delivery path.
 Keep the grant idempotent and let persistence failures propagate at this synchronous
 boundary. Conversely, a successful grant whose store confirmation fails is remembered
-in the current session, so confirmation retries do not grant it again. Across restarts,
-the game's durable transaction-id ledger remains necessary.
+in the current session, so confirmation retries do not grant it again. The adapter also
+writes the transaction id of a granted consumable (a requested purchase whose callback
+returned, or an `UnrequestedPurchase` handler that returned) to `PlayerPrefs`
+(`nexus.iap.unity.granted`) before it confirms, and removes it when the store confirms the
+order or a purchase fetch no longer lists it (an order the fetch lists but cannot finish yet
+keeps its record). After a restart the fetch finds such an order and only confirms it, so the
+game is not told again (#474), and a recorded order never answers a new request: a request
+for the same product keeps waiting for its own order. The game needs no ledger for this, but
+its grant must be durable when the callback returns, because the record is written after the
+callback. The remaining window is a kill between the game's grant and that write; a failed write
+is warned in every build. `UnrequestedPurchase` stays at-least-once for an order the adapter
+never recorded (the game was not told, or `PlayerPrefs` was wiped), so keep that grant
+idempotent by transaction id.
 `IsConfirmationPending(productId)` is true until the store confirms the purchase (Google Play
 refunds a purchase not acknowledged within three days), and `Changed` is raised when it turns
 false. Consumables are never reported as owned; non-consumables and subscriptions are

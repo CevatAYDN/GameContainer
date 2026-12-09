@@ -17,8 +17,16 @@ namespace Nexus.Iap.Unity.Tests
     /// a failed fetch is logged with the store's reason, not the failure type's name.</summary>
     public sealed class UnityIapAdapterTests
     {
+        // The granted-order record (#474) lives in PlayerPrefs and outlives a test: each test starts and ends without one.
+        [SetUp]
+        public void ClearGrantedRecord() => PlayerPrefs.DeleteKey(UnityIapAdapter.GrantedLedgerKey);
+
         [TearDown]
-        public void RestoreDefaultStore() => UnityIAPServices.SetStoreAsDefault(string.Empty);
+        public void RestoreDefaultStore()
+        {
+            UnityIAPServices.SetStoreAsDefault(string.Empty);
+            PlayerPrefs.DeleteKey(UnityIapAdapter.GrantedLedgerKey);
+        }
 
         [Test]
         public void BeforeInitialize_StoreIsUnavailable()
@@ -145,6 +153,20 @@ namespace Nexus.Iap.Unity.Tests
             Assert.IsTrue(adapter.IsConfirmationPending("coins"));
             Assert.IsInstanceOf<NullReferenceException>(Assert.Throws<TargetInvocationException>(() => Invoke(adapter, "OnPending", typed)).InnerException);
             Assert.AreEqual(1, granted);
+            LogAssert.NoUnexpectedReceived();
+        }
+
+        // #474: a fetch drops a recorded id the store no longer lists; an order it still lists keeps its record, also when its cart
+        // cannot be finished yet, or the next session would grant it again.
+        [Test]
+        public void AGrantedOrderWhoseCartCannotBeFinished_KeepsItsRecordAtAFetch()
+        {
+            var adapter = CatalogConsumableAdapter(GooglePlay.Name);
+            PlayerPrefs.SetString(UnityIapAdapter.GrantedLedgerKey, "tx-coins\ntx-gone");
+            var order = PendingOrderOf("coins", StoreProductType.NonConsumable, "tx-coins");
+            LogAssert.Expect(LogType.Warning, new Regex(@"\[UnityIAP\] A paid consumable purchase of coins \(transaction tx-coins\).*not granted or confirmed"));
+            Invoke(adapter, "OnFetched", new Orders(new List<ConfirmedOrder>(), new List<PendingOrder> { order }, new List<DeferredOrder>()));
+            Assert.AreEqual("tx-coins", PlayerPrefs.GetString(UnityIapAdapter.GrantedLedgerKey, ""));
             LogAssert.NoUnexpectedReceived();
         }
 

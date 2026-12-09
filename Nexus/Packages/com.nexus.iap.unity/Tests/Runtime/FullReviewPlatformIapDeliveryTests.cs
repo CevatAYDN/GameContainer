@@ -120,6 +120,81 @@ namespace Nexus.Editor.Tests
             }
         }
 
+        [Test]
+        public void P01_DeliveredConsumable_IsNotGrantedAgainAfterARestartBeforeItsConfirmation()
+        {
+            PlayerPrefs.DeleteKey(UnityIapAdapter.GrantedLedgerKey);
+            string previousStore = UnityIAPServices.GetDefaultStore();
+            int granted = 0;
+            var sdk = new ControlledServices(() => granted > 0) { ConfirmationFailuresRemaining = 1 };
+            var first = new UnityIapAdapter { ConfirmRetryDelays = Array.Empty<TimeSpan>() };
+            UnityIapAdapter second = null;
+            try
+            {
+                UseControlledServices(sdk);
+                Initialize(first);
+                LogAssert.Expect(LogType.Warning, new Regex(
+                    @"^\[UnityIAP\] The store did not confirm the purchase of full_review_coins after 1 attempts"));
+                first.PurchaseWithOutcome(ControlledServices.ProductId, _ => granted++);
+                Assert.That(sdk.ConfirmationCalls, Is.EqualTo(1));
+                first.Dispose();   // the app ends before the store confirmed the order
+
+                second = new UnityIapAdapter { ConfirmRetryDelays = Array.Empty<TimeSpan>() };
+                second.UnrequestedPurchase += (_, _) => granted++;
+                Initialize(second);   // the new session's fetch lists the same pending order
+
+                Assert.That(granted, Is.EqualTo(1), "The order was granted in the first session; the second only confirms it.");
+                Assert.That(sdk.ConfirmationCalls, Is.EqualTo(2));
+                Assert.That(sdk.ConfirmedWithoutDelivery, Is.False);
+                Assert.That(PlayerPrefs.GetString(UnityIapAdapter.GrantedLedgerKey, ""), Is.Empty,
+                    "A confirmed order leaves the record.");
+            }
+            finally
+            {
+                PlayerPrefs.DeleteKey(UnityIapAdapter.GrantedLedgerKey);
+                try { first.Dispose(); second?.Dispose(); }
+                finally { UnityIAPServices.SetStoreAsDefault(previousStore); }
+            }
+        }
+
+        [Test]
+        public void P01_RecordedOrder_DoesNotAnswerAWaitingRequest()
+        {
+            PlayerPrefs.DeleteKey(UnityIapAdapter.GrantedLedgerKey);
+            string previousStore = UnityIAPServices.GetDefaultStore();
+            int granted = 0;
+            var sdk = new ControlledServices(() => true) { ConfirmationFailuresRemaining = 3 };
+            var first = new UnityIapAdapter { ConfirmRetryDelays = Array.Empty<TimeSpan>() };
+            UnityIapAdapter second = null;
+            try
+            {
+                UseControlledServices(sdk);
+                Initialize(first);
+                var failed = new Regex(@"^\[UnityIAP\] The store did not confirm the purchase of full_review_coins after 1 attempts");
+                LogAssert.Expect(LogType.Warning, failed);
+                LogAssert.Expect(LogType.Warning, failed);
+                LogAssert.Expect(LogType.Warning, failed);
+                first.PurchaseWithOutcome(ControlledServices.ProductId, _ => granted++);
+                first.Dispose();   // killed before the confirmation
+
+                second = new UnityIapAdapter { ConfirmRetryDelays = Array.Empty<TimeSpan>() };
+                Initialize(second);   // the fetch finds the recorded order and only confirms it (refused)
+                sdk.HoldPurchases = true;
+                PurchaseOutcome? outcome = null;
+                second.PurchaseWithOutcome(ControlledServices.ProductId, o => { outcome = o; granted++; });
+                sdk.RaisePending();   // the earlier order arrives while the new request waits
+
+                Assert.That(outcome, Is.Null, "A recorded order is not the waiting request's answer.");
+                Assert.That(granted, Is.EqualTo(1), "Granted once, in the first session.");
+            }
+            finally
+            {
+                PlayerPrefs.DeleteKey(UnityIapAdapter.GrantedLedgerKey);
+                try { first.Dispose(); second?.Dispose(); }
+                finally { UnityIAPServices.SetStoreAsDefault(previousStore); }
+            }
+        }
+
         private static void UseControlledServices(ControlledServices sdk)
         {
             string storeName = "NexusFullReviewP01_" + Guid.NewGuid().ToString("N");
@@ -208,8 +283,12 @@ namespace Nexus.Editor.Tests
             public void PurchaseProduct(string id) => PurchaseProduct(GetProductById(id));
             public void PurchaseProduct(Product product) => Purchase(new Cart(new CartItem(product)));
 
+            public bool HoldPurchases;   // a purchase waits for the test: nothing is raised
+            public void RaisePending() => OnPurchasePending?.Invoke(_pending);
+
             public void Purchase(ICart cart)
             {
+                if (HoldPurchases) return;
                 _pending = new PendingOrder(cart, new FixtureOrderInfo());
                 _orders.Add(_pending);
                 OnPurchasePending?.Invoke(_pending);
