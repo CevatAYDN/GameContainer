@@ -164,7 +164,7 @@ Priority consumer follow-ups:
 
 ## Execution details worth retaining
 
-- Unity 6000.6.8f1; one editor per project. Check running processes before starting batch
+- Unity 6000.6.12f1; one editor per project. Check running processes before starting batch
   commands. Use PowerShell `Start-Process -Wait -PassThru` and check exit code/result XML.
 - Another game session used the same phone during this work. Avoid overlapping device
   runs and do not stop another game's process. Capture logs for the current PID.

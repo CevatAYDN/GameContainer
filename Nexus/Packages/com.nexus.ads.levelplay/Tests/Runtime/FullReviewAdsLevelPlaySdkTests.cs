@@ -147,8 +147,8 @@ namespace Nexus.Editor.Tests
                 Assert.Inconclusive("The locked SDK's editor mock requires an Android or iOS build target.");
 #endif
                 var package = PackageInfo.FindForAssembly(typeof(LevelPlayRewardedAd).Assembly);
-                if (package == null || (package.version != "9.6.0" && package.version != "9.5.1"))
-                    Assert.Inconclusive("This fixture requires com.unity.services.levelplay 9.5.1 or 9.6.0 with the source hashes below.");
+                if (package == null || (package.version != "9.7.1" && package.version != "9.6.0" && package.version != "9.5.1"))
+                    Assert.Inconclusive("This fixture requires com.unity.services.levelplay 9.5.1, 9.6.0 or 9.7.1 with the source hashes below.");
                 SourceIdentity(package.resolvedPath, "Runtime/Api/LevelPlaySdkProvider.cs",
                     "CF9C75B1100F60C8BAF78B034882C2C7B5B6C8B01FA1D67C1F1D0D8C91967B97");
                 SourceIdentity(package.resolvedPath, "Runtime/Platforms/Editor/EditorLevelPlaySdk.cs",

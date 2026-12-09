@@ -281,9 +281,12 @@ to 6000.6.12f1:
   both **Run In Background** and **Predictive Back Support** on.
 - 6000.6.10f1 builds native code for Android API 26 (UUM-160285); the development project's minimum API is 26. A new
   keystore uses a 4096-bit RSA key (UUM-156925); existing keys are not changed.
-- Known issues: UUM-162994 (an Android app sent to the background during its startup can stop answering, ANR) and
-  UUM-163141 (on Android, DNS lookups fail for about 20 to 30 seconds after the network comes back). A game whose first
-  network call runs right after a reconnect retries it.
+- Known issues, by their titles on Unity's issue tracker: UUM-162994, an Android app sent to the background during its
+  startup can stop answering (ANR) when the player includes the Accessibility module (`com.unity.modules.accessibility`,
+  which Unity's project templates include); and UUM-163141, on Android `UnityWebRequest` fails with "Cannot resolve
+  destination host" for about 20 to 30 seconds after the network comes back. The framework's runtime makes no
+  `UnityWebRequest` call, and LevelPlay and Google's consent form use their own Android networking; a game whose own
+  `UnityWebRequest` runs right after a reconnect retries it.
 
 ---
 
