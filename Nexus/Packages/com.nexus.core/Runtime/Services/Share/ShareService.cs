@@ -85,7 +85,7 @@ namespace Nexus.Core.Services
             try
             {
                 if (present() != 0) return true;
-                NexusLog.WarnAlways($"[ShareService] {call}: the share sheet did not open (no root view controller).");
+                NexusLog.WarnAlways($"[ShareService] {call}: the share sheet did not open (no root view controller, or text that is not valid UTF-8).");
             }
             catch (Exception ex)
             {

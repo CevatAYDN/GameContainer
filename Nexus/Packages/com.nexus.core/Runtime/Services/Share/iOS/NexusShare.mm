@@ -1,5 +1,5 @@
 // The iOS share sheet behind ShareService (#463). Both entry points return 1 when the sheet was presented, 0 when
-// there was no view controller to present from.
+// there was no view controller to present from or the text or path was not valid UTF-8.
 #import <UIKit/UIKit.h>
 
 extern "C" UIViewController* UnityGetGLViewController(void);
@@ -29,12 +29,17 @@ static int NexusPresentShare(NSArray* items)
     return presented;
 }
 
+// A string that is not valid UTF-8 gives nil, and an array literal with nil throws an NSException the C# side cannot catch.
 extern "C" int NexusShareText(const char* text)
 {
-    return NexusPresentShare(@[ [NSString stringWithUTF8String:text] ]);
+    NSString* value = text != NULL ? [NSString stringWithUTF8String:text] : nil;
+    if (value == nil) return 0;
+    return NexusPresentShare(@[ value ]);
 }
 
 extern "C" int NexusShareFile(const char* path)
 {
-    return NexusPresentShare(@[ [NSURL fileURLWithPath:[NSString stringWithUTF8String:path]] ]);
+    NSString* value = path != NULL ? [NSString stringWithUTF8String:path] : nil;
+    if (value == nil) return 0;
+    return NexusPresentShare(@[ [NSURL fileURLWithPath:value] ]);
 }
