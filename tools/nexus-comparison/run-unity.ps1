@@ -152,7 +152,7 @@ try {
         Copy-Item -LiteralPath $sourceApk -Destination $frozenApk -ErrorAction Stop
         Assert-ComparisonApk
         if (-not $Aapt) {
-            $buildTools = 'C:\Program Files\Unity\Hub\Editor\6000.6.8f1\Editor\Data\PlaybackEngines\AndroidPlayer\SDK\build-tools'
+            $buildTools = 'C:\Program Files\Unity\Hub\Editor\6000.6.12f1\Editor\Data\PlaybackEngines\AndroidPlayer\SDK\build-tools'
             $Aapt = Get-ChildItem -LiteralPath $buildTools -Directory | Sort-Object Name -Descending |
                 ForEach-Object { Join-Path $_.FullName 'aapt.exe' } |
                 Where-Object { Test-Path -LiteralPath $_ } | Select-Object -First 1

@@ -270,13 +270,20 @@ Issue #301: `ProgressionService.CalculateUpgradeCost` rounds to the nearest whol
 truncating; 100 at a multiplier of 1.15 costs 115 at level 2, not 114. A game that stored costs computed by the old
 method, or that computed the cost itself to avoid the truncation (Formatron), checks its numbers at the re-pin.
 
-#### The editor patch moves to 6000.6.8f1
+#### The editor patch moves to 6000.6.12f1
 
-The framework's gates run on Unity 6000.6.8f1 (issue #284), the newest patch of the Supported stream; the `unity` field
-stays 6000.6. Open the game in 6000.6.8f1 at the re-pin (gate 11 records each game's editor). The patch ships the same
-.NET SDK, built-in packages and Android tools as 6000.6.7f1. Its release notes list a known issue, UUM-159613: with both
-**Run In Background** and **Predictive Back Support** on, the back gesture or button closes the app after it returns from
-the background. Keep one of the two off.
+The framework's gates run on Unity 6000.6.12f1 (issue #429), the newest patch of the Supported stream; the `unity` field
+stays 6000.6. Open the game in 6000.6.12f1 at the re-pin (gate 11 records each game's editor). The patch ships the same
+built-in packages as 6000.6.8f1 (95 packages, the same versions) and `androidx.core` 1.9.0. Its release notes, 6000.6.9f1
+to 6000.6.12f1:
+
+- UUM-159613 is fixed in 6000.6.11f1: the back gesture no longer closes the app after a return from the background with
+  both **Run In Background** and **Predictive Back Support** on.
+- 6000.6.10f1 builds native code for Android API 26 (UUM-160285); the development project's minimum API is 26. A new
+  keystore uses a 4096-bit RSA key (UUM-156925); existing keys are not changed.
+- Known issues: UUM-162994 (an Android app sent to the background during its startup can stop answering, ANR) and
+  UUM-163141 (on Android, DNS lookups fail for about 20 to 30 seconds after the network comes back). A game whose first
+  network call runs right after a reconnect retries it.
 
 ---
 
@@ -350,7 +357,7 @@ destroy it only if it is alive (`if (instance != null)`). `UICanvasSystem.Update
 
 The `unity` field of `com.nexus.core`, `com.nexus.fsm`, `com.nexus.dots`, `com.nexus.firebase` and `com.nexus.iap.unity`
 is 6000.6 (issue #139), and `com.nexus.core` depends on `com.unity.ugui` 2.6.0 (#138), which the 6000.6 editor ships. Open
-the game in the framework's editor patch, 6000.6.8f1 since issue #284 (gate 11 records each game's editor). After the move, select the
+the game in the framework's editor patch, 6000.6.12f1 since issue #429 (gate 11 records each game's editor). After the move, select the
 Android Target API Level again in Player Settings: 6000.6.3f1 to 6000.6.6 saved a level 6 lower than the one selected
 (UUM-151786, fixed in 6000.6.7f1). A release build below API 36 now fails the ads family's pre-build check (#194).
 

@@ -108,7 +108,7 @@ class RunnerTests(unittest.TestCase):
         self.project = self.root / "Nexus"
         (self.project / "ProjectSettings").mkdir(parents=True)
         (self.project / "ProjectSettings/ProjectVersion.txt").write_text(
-            "m_EditorVersion: 6000.6.8f1\n", encoding="utf-8"
+            "m_EditorVersion: 6000.6.12f1\n", encoding="utf-8"
         )
         self.editor = self.root / "fake-editor.sh"
         self.editor.write_text("#!/usr/bin/env bash\nexit 0\n", encoding="utf-8")

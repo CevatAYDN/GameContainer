@@ -1,16 +1,16 @@
 #!/usr/bin/env bash
 # Unity 6000.6.8 (Mono + IL2CPP) compile verification for the Nexus demo project.
-# Requires: Unity 6000.6.8f1 (Hub install) with the Windows Build Support module.
+# Requires: Unity 6000.6.12f1 (Hub install) with the Windows Build Support module.
 #
 # Usage (from the repo root):
-#   UNITY_PATH="C:/Program Files/Unity/Hub/Editor/6000.6.8f1/Editor/Unity.exe" \
+#   UNITY_PATH="C:/Program Files/Unity/Hub/Editor/6000.6.12f1/Editor/Unity.exe" \
 #     bash tools/unity-verify/verify-unity-build.sh
 #
 # Each step is a separate Unity batch process; any failure exits non-zero and
 # prints the tail of the relevant log in a fresh evidence folder.
 set -Eeuo pipefail
 
-UNITY="${UNITY_PATH:-C:/Program Files/Unity/Hub/Editor/6000.6.8f1/Editor/Unity.exe}"
+UNITY="${UNITY_PATH:-C:/Program Files/Unity/Hub/Editor/6000.6.12f1/Editor/Unity.exe}"
 PYTHON="${PYTHON_PATH:-python}"
 TOOL="$(cd "$(dirname "$0")" && pwd)"
 PROJECT="$(cd "$TOOL/../.." && pwd)/Nexus"
@@ -28,7 +28,7 @@ fi
 echo "Evidence: $ARTIFACTS"
 trap 'rc=$?; echo "Verification FAILED (exit $rc). Evidence retained: $ARTIFACTS"; if [ -f "$LOG" ]; then tail -n 60 "$LOG"; fi; exit "$rc"' ERR
 
-"$PYTHON" -c 'from pathlib import Path; import sys; sys.exit(0 if "m_EditorVersion: 6000.6.8f1" in Path(sys.argv[1]).read_text().splitlines() else "Project must use pinned Unity 6000.6.8f1")' \
+"$PYTHON" -c 'from pathlib import Path; import sys; sys.exit(0 if "m_EditorVersion: 6000.6.12f1" in Path(sys.argv[1]).read_text().splitlines() else "Project must use pinned Unity 6000.6.12f1")' \
   "$PROJECT/ProjectSettings/ProjectVersion.txt"
 
 current_commit() {

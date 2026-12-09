@@ -262,6 +262,7 @@ packages (`com.nexus.ads.levelplay`, the `Nexus.Ads.AdMob` and `Nexus.Ads.AdMob.
 - **Policy register and platform catalog** (Phase 1, issue #9): `docs/POLICY_COMPLIANCE.md` (+ `_TR.md`) maps every platform's official policy pages, read 2026-10-24, to a `PolicyRules` id, a validator check or a developer checklist item and records Google's Families self-certified status per network; `Editor/PlatformCatalog.json` carries the registration and documentation links, Google's sample ids with their source, the UPM package names, registries and defines of the LevelPlay, MAX and AdMob SDKs, and the setup steps in English and Turkish.
 
 ### Changed
+- **The framework's editor is Unity 6000.6.12f1** (issue #429). Every gate runs on the newest patch of Unity's Supported stream instead of 6000.6.8f1; the `unity` field stays 6000.6. The core's changelog has the details.
 - **Validator accepts the blank GMA asset outside a build**.
   - `AdsValidator.Validate(..., bool inBuild = true)`: with `inBuild: false` (RunCli, Status tab, Ads tab buttons) a blank
     Google Mobile Ads asset App ID is a Warn ("written at build time from NexusAdsIds.local.json") when the tab supplies the

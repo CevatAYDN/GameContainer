@@ -7,7 +7,7 @@ critically — the **IL2CPP/AOT** path (code stripping, `link.xml` preservation,
 generic dispatch survival without a JIT).
 
 This folder is the missing half: a repeatable, headless command sequence that
-compiles the demo project under Unity **6000.6.8f1** with both scripting
+compiles the demo project under Unity **6000.6.12f1** with both scripting
 backends.
 
 ## Prerequisites
@@ -32,7 +32,7 @@ mean synchronous save duration and fresh-store readback. A 1 MiB positive contro
 rejects inert counters; IL2CPP's thread-allocation API can return zero.
 It uses dedicated storage salts and deletes only its two fixture keys afterwards.
 
-- Unity **6000.6.8f1** (matches `Nexus/ProjectSettings/ProjectVersion.txt`),
+- Unity **6000.6.12f1** (matches `Nexus/ProjectSettings/ProjectVersion.txt`),
   installed via Unity Hub, with the **Windows Build Support** module.
   - Optional: **Android Build Support** (SDK + NDK) if you want the Android
     IL2CPP step.
@@ -47,7 +47,7 @@ It uses dedicated storage salts and deletes only its two fixture keys afterwards
 
 ```bash
 # from the repo root
-UNITY_PATH="C:/Program Files/Unity/Hub/Editor/6000.6.8f1/Editor/Unity.exe" \
+UNITY_PATH="C:/Program Files/Unity/Hub/Editor/6000.6.12f1/Editor/Unity.exe" \
   bash tools/unity-verify/verify-unity-build.sh
 ```
 
@@ -109,7 +109,7 @@ EVIDENCE="$(mktemp -d "$ROOT/tools/unity-verify/artifacts/manual-XXXXXX")"
 ### 1. EditMode tests — editor + runtime compile under Mono
 
 ```bash
-"<Unity 6000.6.8f1>/Editor/Unity.exe" -batchmode -nographics \
+"<Unity 6000.6.12f1>/Editor/Unity.exe" -batchmode -nographics \
   -buildTarget Win64 -projectPath "$ROOT/Nexus" \
   -runTests -testPlatform EditMode \
   -testResults "$EVIDENCE/editmode-results.xml" \
@@ -123,7 +123,7 @@ The structured checker rejects incomplete and unsuccessful results.
 ### 2. PlayMode tests — runtime boots and dispatches in a player context
 
 ```bash
-"<Unity 6000.6.8f1>/Editor/Unity.exe" -batchmode -nographics \
+"<Unity 6000.6.12f1>/Editor/Unity.exe" -batchmode -nographics \
   -buildTarget Win64 -projectPath "$ROOT/Nexus" \
   -runTests -testPlatform PlayMode \
   -testResults "$EVIDENCE/playmode-results.xml" \
@@ -149,7 +149,7 @@ existing diff; afterwards restore only the value changed for this run, preservin
 all pre-existing edits:
 
 ```bash
-"/c/Program Files/Unity/Hub/Editor/6000.6.8f1/Editor/Unity.exe" -batchmode \
+"/c/Program Files/Unity/Hub/Editor/6000.6.12f1/Editor/Unity.exe" -batchmode \
   -projectPath "$ROOT/Nexus" -executeMethod NexusVerify.PlayModeTwice.Run \
   -twiceResults "$EVIDENCE/playmode-twice" -logFile "$EVIDENCE/playmode-twice.log"
 python tools/unity-verify/check_results.py tests "$EVIDENCE/playmode-twice-run1.xml"
@@ -164,7 +164,7 @@ shows "Entering Playmode with Reload Domain disabled." once per run.
 ### 3. Mono player build — full player compile (Mono backend)
 
 ```bash
-"<Unity 6000.6.8f1>/Editor/Unity.exe" -batchmode -nographics \
+"<Unity 6000.6.12f1>/Editor/Unity.exe" -batchmode -nographics \
   -buildTarget Win64 -projectPath "$ROOT/Nexus" \
   -executeMethod NexusVerify.NexusVerifyBuild.BuildStandaloneMono \
   -logFile "$EVIDENCE/standalone-mono-build.log" -quit
@@ -179,7 +179,7 @@ A success proves the whole game
 ### 4. IL2CPP player build — code-stripping + AOT verification
 
 ```bash
-"<Unity 6000.6.8f1>/Editor/Unity.exe" -batchmode -nographics \
+"<Unity 6000.6.12f1>/Editor/Unity.exe" -batchmode -nographics \
   -buildTarget Win64 -projectPath "$ROOT/Nexus" \
   -executeMethod NexusVerify.NexusVerifyBuild.BuildStandaloneIL2CPP \
   -logFile "$EVIDENCE/standalone-il2cpp-build.log" -quit
@@ -209,7 +209,7 @@ IL2CPP compiles the C# to C++ and strips unused code, so it validates that
 ### Optional: Android IL2CPP (needs SDK/NDK)
 
 ```bash
-"<Unity 6000.6.8f1>/Editor/Unity.exe" -batchmode -nographics \
+"<Unity 6000.6.12f1>/Editor/Unity.exe" -batchmode -nographics \
   -projectPath "$ROOT/Nexus" \
   -buildTarget Android -executeMethod NexusVerify.NexusVerifyBuild.BuildAndroidIL2CPP \
   -logFile "$EVIDENCE/android-il2cpp-build.log" -quit
@@ -371,7 +371,7 @@ the editor-time binder and its `.meta` out of `Assets`:
 Build the IL2CPP player (step 4 above); the compile now includes the source-generated binder:
 
 ```bash
-"C:/Program Files/Unity/Hub/Editor/6000.6.8f1/Editor/Unity.exe" -batchmode -nographics -quit \
+"C:/Program Files/Unity/Hub/Editor/6000.6.12f1/Editor/Unity.exe" -batchmode -nographics -quit \
   -buildTarget Win64 -projectPath "$ROOT/Nexus" \
   -executeMethod NexusVerify.NexusVerifyBuild.BuildStandaloneIL2CPP \
   -logFile "$EVIDENCE/modeb-il2cpp-build.log"
