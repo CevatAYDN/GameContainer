@@ -19,7 +19,7 @@ using StoreProductType = UnityEngine.Purchasing.ProductType;
 
 namespace Nexus.Editor.Tests
 {
-    // Enable only in the registered IAP 5.5.0 consumer. All three SDK services are in-memory replacements.
+    // Compiled with Unity IAP 5.5.0 or newer (the test asmdef's versionDefines, #489). All three SDK services are in-memory replacements.
     public sealed class FullReviewPlatformIapDeliveryTests
     {
         [Test]
