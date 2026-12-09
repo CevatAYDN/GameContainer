@@ -317,6 +317,9 @@ or without a `Root` (issue #203); it also saves on quit, and on focus loss on a 
 `IPlayerPrefsService`, and the key names stay the same. `GameSaveManager` (`Nexus.Core.Extensions`) writes one registered
 `ISaveDataProvider` to a JSON slot file under the persistent data path and reads it back; it is a
 starting point, not a save system: a game keeps its own save format and decides when to save.
+`LoadAsync` returns false only when the slot has no save. A save file that exists but cannot be read (an I/O error) faults
+the load with an `IOException` and stays as it is; a file that holds no valid save is moved to `<slot>.sav.unreadable` and
+logged in every build before the load returns false, so the next `SaveAsync` does not destroy it (#471).
 `SaveThrottler` (used by `EconomyService` and `ProgressionService`) limits how often a service writes;
 a write it holds back is made when the app loses focus or pauses (issue #167), and when its window ends also while a screen
 or an ad holds the `TickService` paused: the throttler is an `IUnpausableTickable` (issue #202).

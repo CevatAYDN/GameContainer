@@ -130,6 +130,58 @@ namespace Nexus.Tests
             }
         }
 
+        // Issue #471: a save that exists but cannot be read was reported as "no save", and the game's next save overwrote it
+        [Test]
+        public async Task ASaveThatCannotBeRead_FaultsTheLoad_AndStaysOnDisk()
+        {
+            var manager = new GameSaveManager();
+            manager.RegisterModel(new TextModel { Text = "level 12" });
+            string file = SlotFile("lockedSlot");
+            try
+            {
+                await manager.SaveAsync("lockedSlot");
+                string before = File.ReadAllText(file);
+                using (new FileStream(file, FileMode.Open, FileAccess.Read, FileShare.None))
+                {
+                    LogAssert.Expect(LogType.Warning, new Regex(@"\[GameSaveManager\] Slot 'lockedSlot' exists but could not be read"));
+                    Assert.ThrowsAsync<IOException>(async () => await manager.LoadAsync("lockedSlot"));
+                }
+                Assert.AreEqual(before, File.ReadAllText(file), "the save is left as it was");
+            }
+            finally
+            {
+                manager.DeleteSave("lockedSlot");
+                manager.Dispose();
+            }
+        }
+
+        [Test]
+        public async Task ACorruptSave_IsKeptAsUnreadable_AndTheNextSaveDoesNotDestroyIt()
+        {
+            var manager = new GameSaveManager();
+            manager.RegisterModel(new TextModel { Text = "level 12" });
+            string file = SlotFile("corruptSlot");
+            try
+            {
+                await manager.SaveAsync("corruptSlot");
+                File.WriteAllText(file, "not a save at all");
+
+                LogAssert.Expect(LogType.Warning, new Regex(@"\[GameSaveManager\] Slot 'corruptSlot' holds a save that cannot be read; it is kept as"));
+                Assert.IsFalse(await manager.LoadAsync("corruptSlot"));
+                Assert.IsFalse(File.Exists(file), "the corrupt file moved aside");
+                Assert.AreEqual("not a save at all", File.ReadAllText(file + ".unreadable"));
+
+                await manager.SaveAsync("corruptSlot");
+                Assert.AreEqual("not a save at all", File.ReadAllText(file + ".unreadable"), "a new save does not destroy it");
+            }
+            finally
+            {
+                manager.DeleteSave("corruptSlot");
+                File.Delete(file + ".unreadable");
+                manager.Dispose();
+            }
+        }
+
         [TestCase(null)]
         [TestCase("")]
         [TestCase(".")]

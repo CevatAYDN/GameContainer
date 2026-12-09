@@ -42,6 +42,8 @@ namespace NexusBench
             Run("SR7", Test_Composite_UnrunnableType_Rejected);
             Run("SR8", Test_Composite_IsAsync_Honoured);
             Run("SR9", Test_VersionedObject_HidingTheHook_StillMigrates);
+            Run("SR10", Test_Load_LockedSave_FaultsAndLeavesTheFile);
+            Run("SR11", Test_Load_CorruptSave_IsKeptAside_AndNotOverwritten);
 
             Console.WriteLine();
             Console.WriteLine(_failures == 0
@@ -148,6 +150,67 @@ namespace NexusBench
             }
             Report("SR4. DeleteSave_WinsOverASaveCapturedBeforeIt", !exists,
                 $"slot exists after delete={exists} (before: the earlier snapshot was written after the delete)");
+        }
+
+        private static string SaveFile(string slot) => Path.Combine(Application.persistentDataPath, "saves", slot + ".sav");
+
+        // ── #471: a save that exists but cannot be read is not "no save" ──────
+        private static void Test_Load_LockedSave_FaultsAndLeavesTheFile()
+        {
+            const string slot = "sigrev-locked-slot";
+            var gsm = new GameSaveManager();
+            gsm.RegisterModel(new AuditSaveModel());
+            string file = SaveFile(slot);
+            string before = null, after = null;
+            Exception thrown = null;
+            bool returned = false;
+            try
+            {
+                gsm.SaveAsync(slot).GetAwaiter().GetResult();
+                before = File.ReadAllText(file);
+                using (new FileStream(file, FileMode.Open, FileAccess.Read, FileShare.None))
+                {
+                    try { returned = gsm.LoadAsync(slot).GetAwaiter().GetResult(); }
+                    catch (Exception ex) { thrown = ex; }
+                }
+                after = File.ReadAllText(file);
+            }
+            finally
+            {
+                try { gsm.DeleteSave(slot); } catch { }
+                gsm.Dispose();
+            }
+            Report("SR10. Load_OfASaveThatCannotBeRead_Faults_AndLeavesTheFile",
+                thrown is IOException && !returned && before == after,
+                $"threw={thrown?.GetType().Name ?? "nothing"}, returned={returned}, file untouched={before == after} (before: returned false, the next save overwrote it)");
+        }
+
+        private static void Test_Load_CorruptSave_IsKeptAside_AndNotOverwritten()
+        {
+            const string slot = "sigrev-corrupt-slot";
+            var gsm = new GameSaveManager();
+            gsm.RegisterModel(new AuditSaveModel());
+            string file = SaveFile(slot);
+            const string garbage = "not a save at all";
+            bool loaded = true, keptAside = false, mainGone = false, survivedSave = false;
+            try
+            {
+                gsm.SaveAsync(slot).GetAwaiter().GetResult();
+                File.WriteAllText(file, garbage);
+                loaded = gsm.LoadAsync(slot).GetAwaiter().GetResult();
+                keptAside = File.Exists(file + ".unreadable") && File.ReadAllText(file + ".unreadable") == garbage;
+                mainGone = !File.Exists(file);
+                gsm.SaveAsync(slot).GetAwaiter().GetResult();
+                survivedSave = File.Exists(file + ".unreadable") && File.ReadAllText(file + ".unreadable") == garbage;
+            }
+            finally
+            {
+                try { gsm.DeleteSave(slot); File.Delete(file + ".unreadable"); } catch { }
+                gsm.Dispose();
+            }
+            Report("SR11. Load_OfACorruptSave_KeepsItAside_AndTheNextSaveDoesNotDestroyIt",
+                !loaded && keptAside && mainGone && survivedSave,
+                $"loaded={loaded}, kept as .unreadable={keptAside}, main moved={mainGone}, kept after next save={survivedSave}");
         }
 
         // ── #297: a new VersionedScriptableObject ─────────────────────────────

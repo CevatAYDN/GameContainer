@@ -56,8 +56,12 @@ namespace Nexus.Core.Extensions
         /// <summary>Saves the registered model's state to persistent storage. Saves of one slot land in call order:
         /// a snapshot is not written over a newer one.</summary>
         Task SaveAsync(string slotName, CancellationToken ct = default);
-        /// <summary>Loads and restores model state from persistent storage. A save that stopped between deleting the
-        /// old file and moving the staged one in is loaded from the staged file, which becomes the save file.</summary>
+        /// <summary>Loads and restores model state from persistent storage. Returns false only when the slot has no
+        /// save. A save that stopped between deleting the old file and moving the staged one in is loaded from the
+        /// staged file, which becomes the save file. A save file that exists but cannot be read (an I/O error) faults
+        /// the task with an <see cref="System.IO.IOException"/> and stays untouched. A file that holds no valid save is
+        /// moved to <c>&lt;slot&gt;.sav.unreadable</c>, logged, and then the load returns false, so a new save does not
+        /// destroy it.</summary>
         Task<bool> LoadAsync(string slotName, CancellationToken ct = default);
         /// <summary>Returns true if a save exists for the given slot, the staged file of an interrupted save included.
         /// Intentionally synchronous — File.Exists is a sub-millisecond metadata
@@ -289,7 +293,7 @@ namespace Nexus.Core.Extensions
             byte[] modelData = await Task.Run(() =>
             {
                 ct.ThrowIfCancellationRequested();
-                byte[] saved = File.Exists(path) ? ReadSave(path) : null;
+                byte[] saved = File.Exists(path) ? ReadSave(path, slotName) : null;
                 if (saved != null) return saved;
                 // Issue #119: where File.Replace is missing, a save deletes the old file before it moves the staged one
                 // in, and a crash between the two leaves only the staged file. Read and promote it under the save lock,
@@ -297,9 +301,21 @@ namespace Nexus.Core.Extensions
                 string tempPath = path + ".tmp";
                 lock (_saveLock)
                 {
+                    // Issue #471: a file that exists but holds no save is kept aside, so the game's next save does not
+                    // destroy it. Read again under the lock: a save may have replaced it since the first read.
+                    if (File.Exists(path))
+                    {
+                        saved = ReadSave(path, slotName);
+                        if (saved != null) return saved;
+                        if (File.Exists(path)) KeepAside(path, slotName);
+                    }
                     if (!File.Exists(tempPath)) return null;
-                    byte[] staged = ReadSave(tempPath);
-                    if (staged == null) return null;
+                    byte[] staged = ReadSave(tempPath, slotName);
+                    if (staged == null)
+                    {
+                        if (File.Exists(tempPath)) KeepAside(tempPath, slotName);
+                        return null;
+                    }
                     try
                     {
                         if (File.Exists(path)) File.Delete(path);
@@ -307,7 +323,7 @@ namespace Nexus.Core.Extensions
                     }
                     catch (Exception ex)
                     {
-                        NexusRuntime.Logger?.LogError($"[GameSaveManager] Slot '{slotName}' was read from its staged file, which could not become the save file: {ex.Message}");
+                        Services.NexusLog.WarnAlways($"[GameSaveManager] Slot '{slotName}' was read from its staged file, which could not become the save file: {ex.Message}");
                     }
                     Services.NexusLog.WarnAlways($"[GameSaveManager] Slot '{slotName}' was restored from its staged file: the save that wrote it stopped before it replaced the save file.");
                     return staged;
@@ -325,17 +341,52 @@ namespace Nexus.Core.Extensions
             return true;
         }
 
-        private static byte[] ReadSave(string file)
+        // Null: the file is gone or holds no valid save. An I/O error throws (issue #471): the file may be a good save.
+        private static byte[] ReadSave(string file, string slotName)
         {
+            string text;
             try
             {
-                return JsonUtility.FromJson<GameSaveData>(File.ReadAllText(file))?.ModelData;
+                text = File.ReadAllText(file);
             }
-            catch (Exception ex)
+            catch (Exception ex) when (ex is FileNotFoundException || ex is DirectoryNotFoundException)
             {
-                NexusRuntime.Logger?.LogError($"[GameSaveManager] Failed to read save from '{file}': {ex.Message}");
                 return null;
             }
+            catch (Exception ex) when (ex is IOException || ex is UnauthorizedAccessException)
+            {
+                string message = $"[GameSaveManager] Slot '{slotName}' exists but could not be read ('{file}'); it is left as it is: {ex.Message}";
+                Services.NexusLog.WarnAlways(message);
+                throw new IOException(message, ex);
+            }
+
+            try
+            {
+                return JsonUtility.FromJson<GameSaveData>(text)?.ModelData;
+            }
+            catch (Exception)
+            {
+                return null; // not JSON; the caller keeps the file aside
+            }
+        }
+
+        // A save that cannot be read must outlive the next SaveAsync. If it cannot be moved, the load faults instead of
+        // reporting "no save".
+        private static void KeepAside(string file, string slotName)
+        {
+            string aside = file + ".unreadable";
+            try
+            {
+                File.Delete(aside); // an older kept file; no-op when absent
+                File.Move(file, aside);
+            }
+            catch (Exception ex) when (ex is IOException || ex is UnauthorizedAccessException)
+            {
+                string message = $"[GameSaveManager] Slot '{slotName}' holds a save that cannot be read and could not be kept aside ('{file}'): {ex.Message}";
+                Services.NexusLog.WarnAlways(message);
+                throw new IOException(message, ex);
+            }
+            Services.NexusLog.WarnAlways($"[GameSaveManager] Slot '{slotName}' holds a save that cannot be read; it is kept as '{aside}' and the slot starts empty.");
         }
 
         public bool SaveExists(string slotName)
