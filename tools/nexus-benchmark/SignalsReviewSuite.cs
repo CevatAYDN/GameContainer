@@ -44,6 +44,7 @@ namespace NexusBench
             Run("SR9", Test_VersionedObject_HidingTheHook_StillMigrates);
             Run("SR10", Test_Load_LockedSave_FaultsAndLeavesTheFile);
             Run("SR11", Test_Load_CorruptSave_IsKeptAside_AndNotOverwritten);
+            Run("SR12", Test_Load_DuringOwnSave_WaitsForTheLockedRead);
 
             Console.WriteLine();
             Console.WriteLine(_failures == 0
@@ -183,6 +184,43 @@ namespace NexusBench
             Report("SR10. Load_OfASaveThatCannotBeRead_Faults_AndLeavesTheFile",
                 thrown is IOException && !returned && before == after,
                 $"threw={thrown?.GetType().Name ?? "nothing"}, returned={returned}, file untouched={before == after} (before: returned false, the next save overwrote it)");
+        }
+
+        // A load that meets this manager's own save mid-replace sees an I/O error outside the lock: only the read under the lock,
+        // where no save is half-written, may fault (issue #471)
+        private static void Test_Load_DuringOwnSave_WaitsForTheLockedRead()
+        {
+            const string slot = "sigrev-overlap-slot";
+            var gsm = new GameSaveManager();
+            gsm.RegisterModel(new AuditSaveModel());
+            string file = SaveFile(slot);
+            bool completedWhileLocked = false, loaded = false;
+            Exception thrown = null;
+            try
+            {
+                gsm.SaveAsync(slot).GetAwaiter().GetResult();
+                object saveLock = typeof(GameSaveManager).GetField("_saveLock", System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Instance).GetValue(gsm);
+                Task<bool> load;
+                var replacing = new FileStream(file, FileMode.Open, FileAccess.Read, FileShare.None); // the save's File.Replace
+                System.Threading.Monitor.Enter(saveLock);
+                try
+                {
+                    load = gsm.LoadAsync(slot);
+                    try { completedWhileLocked = load.Wait(300); } catch (AggregateException) { completedWhileLocked = true; }
+                    replacing.Dispose();
+                }
+                finally { System.Threading.Monitor.Exit(saveLock); }
+                try { loaded = load.GetAwaiter().GetResult(); }
+                catch (Exception ex) { thrown = ex; }
+            }
+            finally
+            {
+                try { gsm.DeleteSave(slot); } catch { }
+                gsm.Dispose();
+            }
+            Report("SR12. Load_DuringItsOwnSave_WaitsForTheLockedRead_AndLoads",
+                !completedWhileLocked && loaded && thrown == null,
+                $"ended while the save held the lock={completedWhileLocked}, loaded={loaded}, threw={thrown?.GetType().Name ?? "nothing"} (wrong: the unlocked read faulted the load)");
         }
 
         private static void Test_Load_CorruptSave_IsKeptAside_AndNotOverwritten()

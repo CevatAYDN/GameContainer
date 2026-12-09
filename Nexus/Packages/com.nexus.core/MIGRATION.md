@@ -162,6 +162,17 @@ The bridge's
 [Confirmed Reward Saves](../com.nexus.ads.bridge.nexus/README.md#confirmed-reward-saves)
 section gives both callback forms, startup replay and the guarantee boundaries.
 
+#### `GameSaveManager.LoadAsync` faults on a save it cannot read
+
+`LoadAsync` used to answer `false` both for a slot with no save and for a save it
+could not read, and a game that started a new player on `false` overwrote the real
+save with its next `SaveAsync` (#471). Now `false` means only that the slot has no
+save. A save file that exists but cannot be read (a sharing lock, a permission
+error) faults the task with an `IOException` and stays untouched: catch it, tell the
+player, and do not start a new save in that slot. A file that holds no valid save is
+moved to `<slot>.sav.unreadable` (a staged one to `<slot>.sav.tmp.unreadable`) and
+logged before the load returns `false`; `DeleteSave` does not remove those files.
+
 #### Per-context unheard-signal diagnostics
 
 Issue #336 adds `void SuppressUnheardSignalHints()` to `IContextBuilder`.

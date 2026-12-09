@@ -144,7 +144,11 @@ namespace Nexus.Tests
                 using (new FileStream(file, FileMode.Open, FileAccess.Read, FileShare.None))
                 {
                     LogAssert.Expect(LogType.Warning, new Regex(@"\[GameSaveManager\] Slot 'lockedSlot' exists but could not be read"));
-                    Assert.ThrowsAsync<IOException>(async () => await manager.LoadAsync("lockedSlot"));
+                    // awaited, never Assert.ThrowsAsync: it blocks the main thread the load resumes on
+                    IOException thrown = null;
+                    try { await manager.LoadAsync("lockedSlot"); }
+                    catch (IOException ex) { thrown = ex; }
+                    Assert.IsNotNull(thrown, "the load faults with an IOException");
                 }
                 Assert.AreEqual(before, File.ReadAllText(file), "the save is left as it was");
             }

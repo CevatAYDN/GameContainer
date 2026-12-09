@@ -293,7 +293,11 @@ namespace Nexus.Core.Extensions
             byte[] modelData = await Task.Run(() =>
             {
                 ct.ThrowIfCancellationRequested();
-                byte[] saved = File.Exists(path) ? ReadSave(path, slotName) : null;
+                byte[] saved = null;
+                // Outside the lock an I/O error is undecided: this manager's own save may be replacing the file. The read
+                // under the lock below decides (issue #471).
+                try { if (File.Exists(path)) saved = ReadSave(path); }
+                catch (Exception ex) when (ex is IOException || ex is UnauthorizedAccessException) { }
                 if (saved != null) return saved;
                 // Issue #119: where File.Replace is missing, a save deletes the old file before it moves the staged one
                 // in, and a crash between the two leaves only the staged file. Read and promote it under the save lock,
@@ -305,12 +309,12 @@ namespace Nexus.Core.Extensions
                     // destroy it. Read again under the lock: a save may have replaced it since the first read.
                     if (File.Exists(path))
                     {
-                        saved = ReadSave(path, slotName);
+                        saved = ReadSaveLocked(path, slotName);
                         if (saved != null) return saved;
                         if (File.Exists(path)) KeepAside(path, slotName);
                     }
                     if (!File.Exists(tempPath)) return null;
-                    byte[] staged = ReadSave(tempPath, slotName);
+                    byte[] staged = ReadSaveLocked(tempPath, slotName);
                     if (staged == null)
                     {
                         if (File.Exists(tempPath)) KeepAside(tempPath, slotName);
@@ -341,8 +345,8 @@ namespace Nexus.Core.Extensions
             return true;
         }
 
-        // Null: the file is gone or holds no valid save. An I/O error throws (issue #471): the file may be a good save.
-        private static byte[] ReadSave(string file, string slotName)
+        // Null: the file is gone or holds no valid save. An I/O error is thrown as it is: the file may be a good save.
+        private static byte[] ReadSave(string file)
         {
             string text;
             try
@@ -353,12 +357,6 @@ namespace Nexus.Core.Extensions
             {
                 return null;
             }
-            catch (Exception ex) when (ex is IOException || ex is UnauthorizedAccessException)
-            {
-                string message = $"[GameSaveManager] Slot '{slotName}' exists but could not be read ('{file}'); it is left as it is: {ex.Message}";
-                Services.NexusLog.WarnAlways(message);
-                throw new IOException(message, ex);
-            }
 
             try
             {
@@ -367,6 +365,21 @@ namespace Nexus.Core.Extensions
             catch (Exception)
             {
                 return null; // not JSON; the caller keeps the file aside
+            }
+        }
+
+        // Under _saveLock no save is half-written, so an I/O error here is final: the load faults and the file stays (issue #471).
+        private static byte[] ReadSaveLocked(string file, string slotName)
+        {
+            try
+            {
+                return ReadSave(file);
+            }
+            catch (Exception ex) when (ex is IOException || ex is UnauthorizedAccessException)
+            {
+                string message = $"[GameSaveManager] Slot '{slotName}' exists but could not be read ('{file}'); it is left as it is: {ex.Message}";
+                Services.NexusLog.WarnAlways(message);
+                throw new IOException(message, ex);
             }
         }
 
