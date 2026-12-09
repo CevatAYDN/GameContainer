@@ -31,6 +31,10 @@ namespace NexusBench
             Test_BigDouble_Zero_Ordering();
             Test_BigDouble_Suffix_And_Fractions();
             Test_BigDouble_FixedPoint_RollsOverToK();
+            Test_BigDouble_IntegerSweep_AddThenSubtractIsExact();
+            Test_BigDouble_PromotedLongView_Reads115As115();
+            Test_BigDouble_PromotedLongView_Never_RoundsUp_114_6();
+            Test_BigDouble_LargeFraction_IsNotSnappedToAWholeNumber();
             Test_Inject_PrivateBaseClassMembers();
             Test_PostConstruct_On_DerivedOverride();
             Test_NamedBindings_NoFalseCycle();
@@ -100,6 +104,66 @@ namespace NexusBench
             bool ok = up == "1.00K" && half == "1.00K" && neg == "-1.00K" && below == "999";
             Report("FV456. BigDouble_FixedPoint_RollsOverToK", ok,
                 $"999.6='{up}' 999.999='{half}' -999.6='{neg}' 999.4='{below}' (expected 1.00K/1.00K/-1.00K/999)");
+        }
+
+        // M1: integer + and - must stay exact (Earn 10, Spend 8 left 1.9999999999999996 and a spend of 2 failed).
+        private static void Test_BigDouble_IntegerSweep_AddThenSubtractIsExact()
+        {
+            int roundTrip = 0, sumExact = 0, afford = 0;
+            string ex1 = "-", ex2 = "-", ex3 = "-";
+            for (int a = 0; a <= 2000; a++)
+            {
+                for (int b = 0; b <= 2000; b++)
+                {
+                    var ba = new BigDouble((long)a);
+                    var bb = new BigDouble((long)b);
+                    var sum = ba + bb;
+                    var back = sum - bb;
+                    bool r = back == ba;
+                    bool s = sum == new BigDouble((long)(a + b));
+                    bool c = back >= ba;
+                    if (!r) { roundTrip++; if (ex1 == "-") ex1 = $"({a}+{b})-{b}={(double)back:R}"; }
+                    if (!s) { sumExact++; if (ex2 == "-") ex2 = $"{a}+{b}={(double)sum:R}"; }
+                    if (!c) { afford++; if (ex3 == "-") ex3 = $"({a}+{b})-{b}>={a} false"; }
+                }
+            }
+            Report("FV500. BigDouble_IntegerSweep_AddThenSubtractIsExact", roundTrip == 0 && sumExact == 0 && afford == 0,
+                $"of 4004001 pairs: (a+b)-b!=a {roundTrip} [{ex1}], a+b!=BigDouble(a+b) {sumExact} [{ex2}], afford-style (a+b)-b>=a false {afford} [{ex3}]");
+        }
+
+        // M2: a promoted whole number reads back as the same long (115 read as 114).
+        private static long LongViewAfterEarnBig(BigDouble amount)
+        {
+            var economy = new Nexus.Core.Services.EconomyService();
+            try
+            {
+                economy.EarnBig("c", amount);
+                return economy.GetBalance("c");
+            }
+            finally { economy.Dispose(); }
+        }
+
+        private static void Test_BigDouble_PromotedLongView_Reads115As115()
+        {
+            long v115 = LongViewAfterEarnBig(new BigDouble(115L));
+            long v7 = LongViewAfterEarnBig(new BigDouble(7L));
+            long v1000 = LongViewAfterEarnBig(new BigDouble(1000L));
+            Report("FV501. BigDouble_PromotedLongView_Reads115As115", v115 == 115 && v7 == 7 && v1000 == 1000,
+                $"115 reads {v115}, 7 reads {v7}, 1000 reads {v1000}");
+        }
+
+        private static void Test_BigDouble_PromotedLongView_Never_RoundsUp_114_6()
+        {
+            long v = LongViewAfterEarnBig(new BigDouble(114.6));
+            Report("FV502. BigDouble_PromotedLongView_Never_RoundsUp_114_6", v == 114, $"114.6 reads {v} (expected 114)");
+        }
+
+        private static void Test_BigDouble_LargeFraction_IsNotSnappedToAWholeNumber()
+        {
+            // the integer path must not take a real fraction for representation error (a 1e-14 tolerance snapped 5e13 + 0.25 to 5e13)
+            double sum = (double)(new BigDouble(5e13 + 0.25) + new BigDouble(1L));
+            double fraction = sum - 5e13;
+            Report("FV503. BigDouble_LargeFraction_IsNotSnappedToAWholeNumber", Math.Abs(fraction - 1.25) < 0.01, $"5e13 + 0.25 + 1 = 5e13 + {fraction}");
         }
 
         // ── DI metadata across the inheritance chain ──────────────────────────

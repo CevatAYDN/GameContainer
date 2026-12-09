@@ -319,6 +319,25 @@ namespace Nexus.Editor.Tests
         }
 
         [Test]
+        public void EarnBig10_SpendBig8_ThenTwoCanBeSpent()
+        {
+            using var economy = new EconomyService();
+            economy.EarnBig("coin", new BigDouble(10));
+            Assert.IsTrue(economy.SpendBig("coin", new BigDouble(8)));
+            Assert.IsTrue(economy.CanAffordBig("coin", new BigDouble(2)));
+            Assert.IsTrue(economy.SpendBig("coin", new BigDouble(2)));
+            Assert.AreEqual(BigDouble.Zero, economy.GetBigBalance("coin"));
+        }
+
+        [Test]
+        public void APromotedBalanceOf115_ReadsAs115()
+        {
+            using var economy = new EconomyService();
+            economy.EarnBig("coin", new BigDouble(115));
+            Assert.AreEqual(115L, economy.GetBalance("coin"));
+        }
+
+        [Test]
         public void ProviderMovement_IsClampedToUnitLength()
         {
             var input = new InputService(); input.SetInputProvider(new Provider { Move = new Vector2(3, 4) });

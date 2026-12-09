@@ -811,7 +811,10 @@ namespace Nexus.Core.Services
             if (!IsFiniteNonnegative(value) || value.Mantissa == 0) return 0;
             if (value >= new BigDouble(long.MaxValue)) return long.MaxValue;
             double number = (double)value;
-            return number >= 9223372036854775808d ? long.MaxValue : (long)number;
+            if (number >= 9223372036854775808d) return long.MaxValue;
+            // (double)115 reads 114.99999999999999: take the nearest whole number when within 1e-12, else floor (114.6 stays 114).
+            double nearest = Math.Round(number);
+            return Math.Abs(number - nearest) <= nearest * 1e-12 ? (long)nearest : (long)number;
         }
 
         private void ProjectLegacyLocked(string currencyId, BigDouble value)

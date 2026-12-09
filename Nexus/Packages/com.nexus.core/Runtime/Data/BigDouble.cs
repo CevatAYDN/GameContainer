@@ -100,6 +100,9 @@ namespace Nexus.Core
             if (a.Mantissa == 0.0) return b;
             if (b.Mantissa == 0.0) return a;
 
+            // Whole numbers add in plain double: mantissa arithmetic left 10-8 = 1.9999999999999996.
+            if (TryExactInteger(a, out double ia) && TryExactInteger(b, out double ib)) return new BigDouble(ia + ib);
+
             // Saturate the exponent difference instead of overflowing long.
             // a.Exponent - b.Exponent wraps when a.Exponent is near long.MaxValue and
             // b.Exponent is negative (e.g. MaxValue + (-0.1) silently returned -0.1).
@@ -117,6 +120,18 @@ namespace Nexus.Core
                 double m = b.Mantissa + (a.Mantissa / Math.Pow(10, -diff));
                 return new BigDouble(m, b.Exponent);
             }
+        }
+
+        // shortcut: whole numbers below 2^53 only; the 1e-15 tolerance absorbs the representation error ((double)115 = 114.99999999999999, 1.2e-16) and no real fraction below 5e14. Wider sums keep the mantissa path.
+        private static bool TryExactInteger(BigDouble v, out double value)
+        {
+            value = 0;
+            if (v.Exponent < 0 || v.Exponent > 15) return false;
+            double raw = v.Mantissa * Math.Pow(10, v.Exponent);
+            double r = Math.Round(raw);
+            if (Math.Abs(raw - r) > Math.Abs(r) * 1e-15 || Math.Abs(r) >= 9007199254740992d) return false;
+            value = r;
+            return true;
         }
 
         public static BigDouble operator -(BigDouble a, BigDouble b)
