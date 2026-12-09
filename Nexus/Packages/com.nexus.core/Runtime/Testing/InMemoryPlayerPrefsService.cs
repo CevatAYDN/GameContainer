@@ -75,6 +75,13 @@ namespace Nexus.Core
             return true;
         }
 
+        /// <summary>A failed attempt (<see cref="FailNextSaves"/>) fails every key; counted as a <see cref="Save"/>.</summary>
+        public bool TrySaveKeys(IReadOnlyCollection<string> keys)
+        {
+            Saves++;
+            return TrySave();
+        }
+
         /// <summary>The next count Save/TrySave attempts commit nothing; later attempts can succeed.</summary>
         public void FailNextSaves(int count)
         {

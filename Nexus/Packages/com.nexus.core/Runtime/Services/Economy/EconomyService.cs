@@ -813,14 +813,25 @@ namespace Nexus.Core.Services
             }
             else
             {
-                PersistAllBalancesNow();
+                PersistNowOrWarn();
             }
         }
 
+        // Without a throttler the flush runs on the caller's path: a failed write is logged, its keys stay pending for the next
+        // save, and the caller goes on (#466). A throttler gets the exception itself.
+        private void PersistNowOrWarn()
+        {
+            try { PersistAllBalancesNow(); }
+            catch (IOException ex) { NexusLog.WarnAlways(ex.Message); }
+        }
+
+        /// <exception cref="IOException">A key of this flush was not written (#466): a game that writes its own save after the wallet
+        /// (ChipCrisis ADR-0020) holds it. Only the wallet's keys count, so another key that cannot be written does not stop the flush.</exception>
         private void PersistAllBalancesNow()
         {
             var store = Store;
             if (store == null) return;
+            var keys = new List<string>();
             lock (_balanceLock)
             {
                 if (_disposed) return;
@@ -830,8 +841,16 @@ namespace Nexus.Core.Services
                     if (!_bigBalances.ContainsKey(kvp.Key))
                     {
                         if (_receiptIds.TryGetValue(kvp.Key, out var receipts))
+                        {
                             WriteReceiptBalanceLocked(kvp.Key, store, receipts);
-                        else store.SetLong($"NT_Eco_{kvp.Key}", kvp.Value.Value);
+                            keys.Add(EconomyWalletCodec.Key(kvp.Key));
+                        }
+                        else
+                        {
+                            string key = $"NT_Eco_{kvp.Key}";
+                            store.SetLong(key, kvp.Value.Value);
+                            keys.Add(key);
+                        }
                     }
                 }
                 foreach (var kvp in _bigBalances)
@@ -839,16 +858,25 @@ namespace Nexus.Core.Services
                     if (_receiptIds.TryGetValue(kvp.Key, out var receipts))
                     {
                         WriteReceiptBalanceLocked(kvp.Key, store, receipts);
+                        keys.Add(EconomyWalletCodec.Key(kvp.Key));
                         continue;
                     }
-                    store.SetBigDouble($"NT_EcoBig_{kvp.Key}", kvp.Value.Value);
+                    string bigKey = $"NT_EcoBig_{kvp.Key}";
+                    store.SetBigDouble(bigKey, kvp.Value.Value);
+                    keys.Add(bigKey);
                     // The legacy long key goes once, after the first write of the big one (#300): each flush deleted it
                     // again, with the store's disk checks under this lock.
-                    if (_legacyKeyDeleted.Add(kvp.Key)) store.DeleteKey($"NT_Eco_{kvp.Key}");
+                    if (_legacyKeyDeleted.Add(kvp.Key))
+                    {
+                        string legacyKey = $"NT_Eco_{kvp.Key}";
+                        store.DeleteKey(legacyKey);
+                        keys.Add(legacyKey);
+                    }
                 }
             }
             // Flush outside the lock (may hit disk) — mirrors ProgressionService.PersistNow.
-            store.Save();
+            if (!store.TrySaveKeys(keys))
+                throw new IOException("[Economy] The wallet flush could not write: " + string.Join(", ", keys) + ". The balances stay in memory and the next save retries them.");
         }
 
         /// <summary>
@@ -873,7 +901,7 @@ namespace Nexus.Core.Services
                 // check the lifetime under the balance lock when a throttler invokes them.
                 if (_disposed || _disposing) return;
                 if (SaveThrottler != null) SaveThrottler.ForceSave(SaveOwner, PersistAllBalancesNow);
-                else PersistAllBalancesNow();
+                else PersistNowOrWarn();
                 NexusLog.WarnAlways($"[Economy] Server rejected spend of {amount} '{currencyId}' — balance restored.");
                 SignalBus?.FireThreadSafe(new SpendRefundedSignal(currencyId, amount, new BigDouble(amount), reason));
             }
@@ -914,7 +942,7 @@ namespace Nexus.Core.Services
                 }
                 if (_disposed || _disposing) return;
                 if (SaveThrottler != null) SaveThrottler.ForceSave(SaveOwner, PersistAllBalancesNow);
-                else PersistAllBalancesNow();
+                else PersistNowOrWarn();
                 NexusLog.WarnAlways($"[Economy] Server rejected spend of {amount} '{currencyId}' — balance restored.");
                 SignalBus?.FireThreadSafe(new SpendRefundedSignal(currencyId, ProjectLong(amount), amount, reason));
             }

@@ -1267,7 +1267,23 @@ namespace Nexus.Core.Services
         /// </summary>
         public bool TrySave() => SavePending(confirmationRequired: true);
 
-        private bool SavePending(bool confirmationRequired)
+        /// <summary>
+        /// Writes every pending change and answers false only when one of <paramref name="keys"/> failed to write or delete (issue #466):
+        /// a key that fails for another reason stays pending for the next save without failing these. False after disposal.
+        /// </summary>
+        public bool TrySaveKeys(IReadOnlyCollection<string> keys)
+        {
+            if (keys == null) throw new ArgumentNullException(nameof(keys));
+            lock (_lock) { if (_disposed) return false; }
+            var failed = new HashSet<string>(StringComparer.Ordinal);
+            SavePending(confirmationRequired: false, failed);
+            lock (_lock) { if (_disposed) return false; }
+            foreach (var key in keys)
+                if (failed.Contains(key)) return false;
+            return true;
+        }
+
+        private bool SavePending(bool confirmationRequired, HashSet<string> failedKeys = null)
         {
             long mutationVersion;
             lock (_lock)
@@ -1297,6 +1313,7 @@ namespace Nexus.Core.Services
                         if (_disposed || !_cache.TryGetValue(key, out val))
                         {
                             allSucceeded = false;
+                            failedKeys?.Add(key);
                             continue;
                         }
                         isTombstone = val == null;
@@ -1319,6 +1336,7 @@ namespace Nexus.Core.Services
                     if (!success)
                     {
                         allSucceeded = false;
+                        failedKeys?.Add(key);
                         lock (_lock)
                         {
                             if (!_disposed && IsCurrentVersionLocked(key, version))

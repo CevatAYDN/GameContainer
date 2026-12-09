@@ -93,6 +93,25 @@ namespace Nexus.Editor.Tests
 #if UNITY_EDITOR
         [Test]
 #endif
+        public void TrySaveKeys_ReportsOnlyTheNamedKeys_AndKeepsAnotherFailedKeyPending()
+        {
+            // #466: the economy confirms its wallet keys; one broken key of the game must neither fail them nor be dropped
+            using var files = new Files();
+            var store = files.Open();
+            store.SetString("wallet", "saved");
+            store.SetString("game_blob", "not saved");
+            files.Block(store, "game_blob");
+            Require(store.TrySaveKeys(new[] { "wallet" }), "another key's failure must not fail the named keys");
+            Require(!store.TrySaveKeys(new[] { "game_blob" }), "a named key that fails must answer false, and stays pending");
+            var reopened = files.Open();
+            Require(reopened.GetString("wallet") == "saved" && reopened.GetString("game_blob", null) == null,
+                "the named key reached the disk, the blocked one did not");
+            files.Close(store, failed: true);
+        }
+
+#if UNITY_EDITOR
+        [Test]
+#endif
         public void AutoSaveFailure_RemainsUnconfirmed_AndReopensThePreviousValue()
         {
             using var files = new Files();

@@ -134,6 +134,8 @@ everything under Unreleased is in the repository but not yet in a tagged package
 
 ### Fixed
 
+- **A failed economy balance write is no longer invisible** (issue #466). `PersistAllBalancesNow` ended in a void `Save()`, so a game that flushes the wallet before its own save blob (ChipCrisis ADR-0020) wrote the blob after a wallet write had failed. New `IPlayerPrefsService.TrySaveKeys(keys)` (default: `Save()`, true; `EncryptedStorageService` and `InMemoryPlayerPrefsService` implement it) answers false only when a named key failed. The flush confirms its own keys (`NT_Eco_*`, `NT_EcoBig_*`, the wallet key, a deleted legacy key) and throws `IOException` on a failure; without a `SaveThrottler` the economy logs it with `WarnAlways`, keeps the balance and retries at the next save; the core `SaveThrottler` already logs a throwing action. Another key that cannot be written does not fail the flush. Tests: `EconomyReceiptTests.WalletFlush_ThrowsIOException_WhenAWalletKeyFailsToWrite`, `EarnWithoutAThrottler_KeepsTheBalanceAndWarns_WhenTheWalletWriteFails` (both red before), `WalletFlush_DoesNotThrow_WhenOnlyAnUnrelatedKeyFails`, `EncryptedStorageCommitTests.TrySaveKeys_ReportsOnlyTheNamedKeys_AndKeepsAnotherFailedKeyPending`. `EarnOnce` still confirms with the global `TrySave` (#469).
+
 - The PlayMode key and touch tests of the debug menu and `NexusDebugHUD` are ignored in a project that enables the legacy
   input manager (Active Input Handling = Both), where Nexus reads `UnityEngine.Input`, which a test cannot press; the
   starter-scene test is ignored where `com.nexus.core` is not embedded (a game consuming it by git URL). Both still run in

@@ -286,7 +286,12 @@ The existing getters and mutations still throw on an unavailable first load.
 `Save()` keeps its void, best-effort contract. For a delivery that must not be acknowledged after
 a failed write, `TrySave()` confirms all pending encrypted writes/deletes; `SaveOrThrow()` throws
 on failed or unsupported confirmation (issue #338). Other `IPlayerPrefsService` implementations
-default to false until they implement real confirmation. This is not a multi-key transaction or
+default to false until they implement real confirmation. `TrySaveKeys(keys)` writes every pending
+change too but answers false only when one of the named keys failed, so another broken key neither
+fails nor drops them; a store that cannot tell answers true (issue #466). The economy's balance
+flush uses it: a failed wallet key throws `IOException` to a `SaveThrottler`'s caller (a game that
+writes its own save after the wallet holds it), and without a throttler it is logged with
+`WarnAlways` and retried at the next save. This is not a multi-key transaction or
 a power-loss guarantee: keep reward state and receipt identity in one atomic blob. See
 [Confirmed Reward Saves](../com.nexus.ads.bridge.nexus/README.md#confirmed-reward-saves).
 For rewards paid into Nexus economy, `EarnOnce(id, amount, receiptId, reason)` and

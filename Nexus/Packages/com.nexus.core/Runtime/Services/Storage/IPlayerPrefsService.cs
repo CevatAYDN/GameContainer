@@ -57,6 +57,17 @@ namespace Nexus.Core.Services
         /// This is not a transaction across keys; related state and its receipt id need one atomic blob.
         /// </summary>
         bool TrySave() => false;
+
+        /// <summary>
+        /// Commits pending changes as <see cref="Save"/> does and answers false only when one of <paramref name="keys"/> could not be
+        /// written or deleted; a failure of another key does not count, and that key stays pending for the next save (issue #466).
+        /// A store that cannot tell answers true, as its void <see cref="Save"/> never reported a failure.
+        /// </summary>
+        bool TrySaveKeys(System.Collections.Generic.IReadOnlyCollection<string> keys)
+        {
+            Save();
+            return true;
+        }
     }
 
     /// <summary>Opt-in confirmation for consumers whose throwing callback retains a delivery receipt.</summary>

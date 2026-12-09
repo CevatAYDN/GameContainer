@@ -513,6 +513,84 @@ namespace Nexus.Editor.Tests
                 "exactly one refund and the receipt must remain durable after the delayed reconciliation");
         }
 
+        // #466: the wallet flush ended in a void Save, so a game that flushes the wallet before its own save blob (ChipCrisis
+        // ADR-0020) wrote the blob although the wallet stayed unwritten.
+#if UNITY_EDITOR
+        [Test]
+#endif
+        public void WalletFlush_ThrowsIOException_WhenAWalletKeyFailsToWrite()
+        {
+            using var files = new Files();
+            var store = files.Open();
+            var economy = files.Economy(store);
+            var throttler = new CapturingThrottler();
+            economy.SaveThrottler = throttler;
+            economy.Earn("coin", 5);
+            string blocked = Files.PathFor(store, "NT_Eco_coin") + ".tmp";
+            Directory.CreateDirectory(blocked);
+            try { ExpectIO(throttler.Requested); }
+            finally { Directory.Delete(blocked); }
+        }
+
+        // #466: only the wallet's own keys decide; one broken key of the game must not stop every wallet flush.
+#if UNITY_EDITOR
+        [Test]
+#endif
+        public void WalletFlush_DoesNotThrow_WhenOnlyAnUnrelatedKeyFails()
+        {
+            using var files = new Files();
+            var store = files.Open();
+            var economy = files.Economy(store);
+            var throttler = new CapturingThrottler();
+            economy.SaveThrottler = throttler;
+            store.SetString("game_blob", "unsaved");
+            string blocked = Files.PathFor(store, "game_blob") + ".tmp";
+            Directory.CreateDirectory(blocked);
+            try
+            {
+                economy.Earn("coin", 5);
+                throttler.Requested();
+                Require(files.Economy(files.Open()).GetBalance("coin") == 5, "the wallet reached the disk");
+            }
+            finally { Directory.Delete(blocked); }
+        }
+
+        // #466: without a throttler the flush runs inside Earn; a failed write is logged and retried, the balance stays.
+#if UNITY_EDITOR
+        [Test]
+#endif
+        public void EarnWithoutAThrottler_KeepsTheBalanceAndWarns_WhenTheWalletWriteFails()
+        {
+            using var files = new Files();
+            var store = files.Open();
+            var economy = files.Economy(store);
+            string blocked = Files.PathFor(store, "NT_Eco_coin") + ".tmp";
+            Directory.CreateDirectory(blocked);
+            try
+            {
+#if UNITY_EDITOR
+                UnityEngine.TestTools.LogAssert.Expect(UnityEngine.LogType.Warning,
+                    new System.Text.RegularExpressions.Regex(@"\[Economy\] The wallet flush could not write: .*NT_Eco_coin"));
+#endif
+                economy.Earn("coin", 5);
+                Require(economy.GetBalance("coin") == 5, "the balance stays in memory for the next save");
+            }
+            finally { Directory.Delete(blocked); }
+        }
+
+        private sealed class CapturingThrottler : ISaveThrottler
+        {
+            public Action Requested;
+            public void TryRequestSave(Action saveAction) => Requested = saveAction;
+            public void TryRequestSave(string owner, Action saveAction) => Requested = saveAction;
+            public void ForceSave(Action saveAction) => saveAction();
+            public void ForceSave(string owner, Action saveAction) => saveAction();
+            public float SecondsSinceLastSave => 0;
+            public float GetSecondsSinceLastSave(string owner) => 0;
+            public void Flush() { }
+            public void Flush(string owner) { }
+        }
+
         private static void ExpectIO(Action action) => Expect<IOException>(action);
 
         private static void Expect<T>(Action action) where T : Exception
