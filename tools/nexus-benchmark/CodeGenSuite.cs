@@ -1890,6 +1890,7 @@ namespace NexusBench.Conditions
             var problems = new List<string>();
             string rootDir = NexusEditorSettings.OutputRoot;
             string dir = Path.Combine(Program.TempRoot, "nexus-conditions");
+            string rsp = Path.Combine(UnityEngine.Application.dataPath, "csc.rsp");
             var warnings = new List<string>();
             Action<string, string> listener = (level, text) => { if (level == "Warning") warnings.Add(text); };
             try
@@ -1958,6 +1959,15 @@ namespace NexusBench.Conditions
                     if (!sourceHeader.Split('\n').Any(l => l.Contains("NexusBench.Conditions." + type) && l.Contains(reason)))
                         problems.Add($"the source generator does not list {type}: {reason}");
                 }
+                // #493 on the generator path: the source generator names no internal constructor-only type (no `new`, no [Preserve]),
+                // so with it on the editor step still has to write the constructor into link.xml.
+                if (sourceGenerator.Split('\n').Any(l => !l.TrimStart().StartsWith("//") && l.Contains("NexusBench.Conditions.InternalCtorOnly")))
+                    problems.Add("the source generator names an internal constructor-only type");
+                File.WriteAllText(rsp, "-analyzer:Packages/com.nexus.core/SourceGenerators~/Nexus.SourceGenerator.dll\n");
+                File.Delete(Path.Combine(rootDir, "NexusGeneratedBinder.g.cs"));
+                NexusCodeGenerator.GenerateBinder();
+                if (!File.ReadAllText(Path.Combine(rootDir, "link.xml")).Contains("<type fullname=\"NexusBench.Conditions.InternalCtorOnly\" preserve=\"nothing\"><method name=\".ctor\" /></type>"))
+                    problems.Add("with the source generator on, link.xml does not keep the constructor of an internal constructor-only type");
             }
             catch (Exception ex)
             {
@@ -1968,6 +1978,7 @@ namespace NexusBench.Conditions
                 Nexus.Editor.AssemblyCatalog.TestSources = null;
                 Nexus.Editor.AssemblyCatalog.TestBinderAssembly = null;
                 try { if (Directory.Exists(rootDir)) Directory.Delete(rootDir, true); } catch { }
+                try { File.Delete(rsp); } catch { }
             }
             Report(name, problems.Count == 0, problems.Count == 0
                 ? $"both generators list {FallbackReasons.Length} shapes with their reason; an unparsable #if and an [Inject] member under its own #if keep their types on the reflection path, listed, logged and preserved"
