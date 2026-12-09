@@ -44,7 +44,7 @@ public static class ComparativeBenchmarks
         public Measurement[] Measurements;
         public string VContainerCommit = "5401e5a7ebc4980a2b82141ffc26391a6547edd7";
         public string ZenjectCommit = "c2e33500a84f9408a809deca2af2c55494ab2482";
-        public string ReflexCommit = "70c9b4e46a3b08ee8a13a61b71bb264f14446a7c";
+        public string ReflexCommit = "78d8477988abf9721acbbe0b363f05401a271163";
         // Configuration: with NEXUS_COMPARE_GENERATED the candidates that have code generation use it
         // (Nexus constructor factories from its binder, VContainer's source-generated injectors); the
         // two booleans are observed at runtime, not assumed. Reflex's generator covers attribute

@@ -1,23 +1,24 @@
 > **Who this is for:** level 3, anyone deciding between DI frameworks on evidence. Pinned, reproducible measurements with their limits.
 
-# Measured core DI comparison — 15 October 2026
+# Measured core DI comparison — 10 December 2026
 
 Workload measurements of four real DI cores on the same three-object readonly
 constructor graph, in two configurations: **reflection** (no candidate has generated
 bindings) and **generated** (every candidate that has a generator uses it). They are not a
 universal ranking, not frame-budget and not full `Context` startup evidence. Earlier
-snapshots (7 October 2026, three candidates; the 15 October runs before the DI optimisation
-and before the reset fix) are archived under `docs/archive/` and
-`Nexus/artifacts/comparison-20261015/`; numbers here replace them.
+snapshots (7 October 2026, three candidates; 15 October 2026, Reflex 14.4.0 on Unity
+6000.5.6f1) are archived: the latter as
+[`docs/archive/PERFORMANCE_COMPARISON-2026-10-15.md`](../../../../docs/archive/PERFORMANCE_COMPARISON-2026-10-15.md);
+numbers here replace them. This run moves Reflex to 14.5.0 and the editor to Unity 6000.6.12f1 (#429).
 
 ## Candidates
 
 | Library | Version | Pinned commit | Host build |
 |---|---|---|---|
-| Nexus | package sources at the measuring commit (`source-identity.json` in each run records the commit and the working-tree diff) | — | real sources through the host harness (Unity APIs stubbed) |
+| Nexus | package sources at the measuring commit `82f3378642cda91eb1f45776ad52a2429c255571` (`source-identity.json` in each run records the commit and the working-tree diff: the three pin lines of this change, `.claude/napkin.md` and the project settings) | — | real sources through the host harness (Unity APIs stubbed) |
 | VContainer | 1.19.0 | `5401e5a7ebc4980a2b82141ffc26391a6547edd7` | `Runtime/` without `Runtime/Unity`, `NOT_UNITY3D` |
 | Zenject | 9.2.0 | `c2e33500a84f9408a809deca2af2c55494ab2482` | `Source/` without Unity bridges, shipped `Zenject-usage.dll` |
-| Reflex | 14.4.0 | `70c9b4e46a3b08ee8a13a61b71bb264f14446a7c` | `Assets/Reflex/` without scene/GameObject injectors, `ContainerScope`, settings asset and Unity logger; `ENABLE_MONO` defined (expression-tree activator, as in a Mono player); `ReflexHostShims.cs` supplies `Assert`, `ListPool<T>`, `Application.dataPath`, JetBrains annotations and a silent logger |
+| Reflex | 14.5.0 | `78d8477988abf9721acbbe0b363f05401a271163` | `Assets/Reflex/` without scene/GameObject injectors, `ContainerScope`, settings asset and Unity logger; `ENABLE_MONO` defined (expression-tree activator, as in a Mono player); `ReflexHostShims.cs` supplies `Assert`, `ListPool<T>`, `Application.dataPath`, JetBrains annotations and a silent logger |
 
 In the reflection configuration no candidate uses source generation or reflection baking
 (Nexus's generated registrations are removed with `NexusDI.ClearGeneratedRegistrations()`
@@ -36,115 +37,99 @@ has no disposal action; Reflex's `Container.Dispose` logs at Info level, which i
 silenced on host (shim) and in the player (`ReflexSettings.LogLevel = Warning`) so
 no candidate pays for logging.
 
-## Host (.NET 10.0.9, Windows 11 x64, Release)
+Each cell is the median of the seven rounds. The best value of a row is bold.
+
+## Host (.NET runtime 10.0.16, SDK 10.0.405, Windows 11 x64, Release)
 
 Tiered compilation and server GC disabled; calibrated allocation counter
-(positive control passed). Reflection: run `comparison-20261015/after-reset-android-006/host-results.json`;
-generated: `comparison-20261015-generated/generated-android-002/host-results.json`.
+(positive control passed, 4120 bytes measured). Reflection: run
+`comparison-20261210-reflection/reflection/host-results.json`; generated:
+`comparison-20261210-generated/generated/host-results.json`.
 
 | Workload | Nexus | VContainer | Zenject | Reflex |
 |---|---:|---:|---:|---:|
-| Reflection: cached resolve, ns/op | **10.67** | 34.47 | 232.41 | 45.35 |
-| Reflection: transient three-node graph, ns/op | **170.11** | 205.62 | 1326.62 | 284.06 |
-| Reflection: register/build/first resolve (warm metadata), ns/op | 1140.50 | 3007.80 | 4870.30 | **1132.60** |
-| Generated: cached resolve, ns/op | **10.50** | 36.67 | 244.53 | 44.65 |
-| Generated: transient three-node graph, ns/op | 187.35 | **67.72** | 1253.01 | 280.51 |
-| Generated: register/build/first resolve (warm metadata), ns/op | 1138.80 | 2568.20 | 4857.50 | **1118.30** |
-| Transient three-node graph, B/op (both) | 72 | 72 | 432 | 72 |
-| Register/build/first resolve, B/op (both) | **1768** | 5920 / 5968 | 6216 | 2056 |
+| Reflection: cached resolve, ns/op | **10.32** | 34.42 | 235.80 | 44.39 |
+| Reflection: transient three-node graph, ns/op | **145.93** | 207.09 | 1306.98 | 283.38 |
+| Reflection: register/build/first resolve (warm metadata), ns/op | **1158.30** | 3054.60 | 4992.50 | 1239.30 |
+| Generated: cached resolve, ns/op | **11.56** | 46.09 | 342.55 | 53.99 |
+| Generated: transient three-node graph, ns/op | 212.62 | **100.39** | 1882.22 | 339.71 |
+| Generated: register/build/first resolve (warm metadata), ns/op | **1708.00** | 3974.50 | 6092.40 | 1925.90 |
+| Transient three-node graph, B/op (reflection / generated, one value when equal) | **72** | **72** | 432 | **72** |
+| Register/build/first resolve, B/op (reflection / generated, one value when equal) | **1816** | 5920 / 5944 | 6216 | 2056 |
 
-## Unity 6000.5.6f1 Mono player (Windows x64)
+## Unity 6000.6.12f1 Mono player (Windows x64)
 
-Non-development headless player, `NEXUS_DEBUG` off, same benchmark source. Reflex is
-compiled by Unity from the pinned source as a UPM package, with the `ReflexSettings`
-asset it requires created by the build script. The allocation positive control
-returns 0 bytes in this Mono player, so bytes are unavailable (`-1` in JSON); this is
-never a zero-allocation claim. Runs `after-reset-android-006/unity-results.json` (reflection)
-and `generated-android-002/unity-results.json` (generated).
+Non-development headless player (Mono 6.13.0), `NEXUS_DEBUG` off, same benchmark source.
+Reflex is compiled by Unity from the pinned source as a UPM package, with the
+`ReflexSettings` asset it requires created by the build script. The allocation positive
+control returns 0 bytes in this Mono player, so bytes are unavailable (`-1` in JSON); this
+is never a zero-allocation claim. Runs `comparison-20261210-reflection/reflection/unity-results.json`
+(reflection) and `comparison-20261210-generated/generated/unity-results.json` (generated).
 
 | Workload | Nexus | VContainer | Zenject | Reflex |
 |---|---:|---:|---:|---:|
-| Reflection: cached resolve, ns/op | **17.33** | 50.90 | 625.94 | 62.68 |
-| Reflection: transient three-node graph, ns/op | **451.16** | 1642.26 | 5931.61 | 605.43 |
-| Reflection: register/build/first resolve (warm metadata), ns/op | **5570.30** | 19297.40 | 28383.00 | 5858.10 |
-| Generated: cached resolve, ns/op | **17.20** | 49.37 | 604.02 | 62.82 |
-| Generated: transient three-node graph, ns/op | 491.51 | **255.40** | 5921.07 | 607.22 |
-| Generated: register/build/first resolve (warm metadata), ns/op | **5526.60** | 17178.80 | 28006.20 | 6171.90 |
-
-Before the DI optimisation of 15 October the same player measured Nexus at 1115.55 ns
-(transient) and 13353.40 ns (register/build/first resolve) in run
-`comparison-20261015/reflex-mono-001/unity-results.json`; Reflex led both by about 2×.
-In a Mono player Nexus already constructs through compiled constructor delegates, so its
-generated factories change little there; VContainer's generated injectors do.
+| Reflection: cached resolve, ns/op | **17.68** | 49.83 | 568.70 | 60.49 |
+| Reflection: transient three-node graph, ns/op | **370.49** | 1596.17 | 5874.67 | 605.52 |
+| Reflection: register/build/first resolve (warm metadata), ns/op | **5358.80** | 18646.60 | 27301.10 | 6160.10 |
+| Generated: cached resolve, ns/op | **17.47** | 51.04 | 623.84 | 61.76 |
+| Generated: transient three-node graph, ns/op | 462.81 | **302.37** | 6262.23 | 629.57 |
+| Generated: register/build/first resolve (warm metadata), ns/op | 6309.60 | 19438.70 | 29626.30 | **6274.80** |
 
 ## Android ARM64 IL2CPP on a device
 
 `run-unity.ps1 -Android` builds the same benchmark as a non-development Android IL2CPP
-player (`player-android/Comparison.apk`, 26 MB) and runs it on the connected device through
-adb. Device: Xiaomi 2311DRK48G, Android 16, arm64-v8a; the phone owner
-accepted the USB install. Allocation bytes are unavailable in the player (`-1`). Runs
-`after-reset-android-006/android-results.json` (reflection) and
-`generated-android-002/android-results.json` (generated), each with `android-device.json`
-and `android-logcat.log`.
+player (`player-android/Comparison.apk`, 26.0 MB: 26,000,106 bytes in the reflection run,
+26,000,226 in the generated one; Unity 6000.6.12f1, IL2CPP build of 10 December 2026) and
+runs it on the connected device through adb. Device: Xiaomi 2311DRK48G, Android 16,
+arm64-v8a; the phone owner accepted the USB install. Allocation bytes are unavailable in
+the player (`-1`). Runs `comparison-20261210-reflection/reflection/android-results.json`
+(reflection) and `comparison-20261210-generated/generated/android-results.json`
+(generated), each with `android-device.json`, `aapt-badging.json` and `android-logcat.log`.
 
 | Workload | Nexus | VContainer | Zenject | Reflex |
 |---|---:|---:|---:|---:|
-| Reflection: cached resolve, ns/op | **37.09** | 148.11 | 678.18 | 216.04 |
-| Reflection: transient three-node graph, ns/op | 5511.81 | **3940.83** | 14794.42 | 4288.48 |
-| Reflection: register/build/first resolve (warm metadata), ns/op | 29180.00 | 66132.40 | 99142.60 | **27548.60** |
-| Generated: cached resolve, ns/op | **36.50** | 142.29 | 693.30 | 213.23 |
-| Generated: transient three-node graph, ns/op | 2195.36 | **1004.29** | 12798.75 | 4007.95 |
-| Generated: register/build/first resolve (warm metadata), ns/op | 15410.70 | 42200.10 | 64330.90 | **14567.70** |
-
-Reflection configuration: Nexus builds objects with `ConstructorInfo.Invoke` (its compiled
-constructor delegates exist only where IL emission is available), VContainer uses its
-reflection injector and Reflex its `IL2CPPActivatorFactory`; Nexus's reflection construction
-is 1.4× slower than VContainer's and 1.3× slower than Reflex's on this device.
-
-Generated configuration, the one a shipped IL2CPP game runs: Nexus's generated constructor
-factories cut its transient cost by 2.5× (5.5 → 2.2 µs) and VContainer's generated injectors
-cut its own by 3.9× (3.9 → 1.0 µs). VContainer's injector constructs the graph with one
-generated call per type; Nexus's factory resolves each constructor parameter through the
-container's full resolve path (lookup, lifetime, cycle bookkeeping), which is where the
-remaining 2.2× came from on this run. #111 (`d3b0e56`) then resolved a transient constructor
-parameter without the binding lookup; on the 0.6.0 gate run VContainer still builds the graph
-1.73× faster (1.71 vs 0.99 µs, `rc-060-generated-b`; 1.56× in `target-generated-android-007`), its
-generated injector being one call per type, and no further lever is planned (`docs/RELEASE_GATES.md`,
-gate 10). Cached resolution stays ahead in both configurations: 4.0× / 3.9× VContainer and
-5.8× Reflex (reflection / generated).
+| Reflection: cached resolve, ns/op | **30.05** | 126.14 | 636.61 | 184.41 |
+| Reflection: transient three-node graph, ns/op | 5216.26 | **3057.95** | 10312.25 | 3807.12 |
+| Reflection: register/build/first resolve (warm metadata), ns/op | 24136.60 | 39465.00 | 77809.40 | **16441.30** |
+| Generated: cached resolve, ns/op | **29.06** | 125.02 | 635.64 | 194.16 |
+| Generated: transient three-node graph, ns/op | 1277.40 | **769.22** | 12259.52 | 3296.16 |
+| Generated: register/build/first resolve (warm metadata), ns/op | 25872.70 | 45988.40 | 65348.60 | **25517.80** |
 
 Device runs drift between launches: Zenject, which has no generator and did not change,
-measured 99.1 µs and 64.3 µs startup in the two runs a few minutes apart (thermal and clock
-state). Compare candidates within one run; do not read Nexus's 29.2 → 15.4 µs startup as a
-generated-bindings gain (Reflex moved 27.5 → 14.6 µs in the same runs). A copy-on-write
-binding map (run `after-cow-android-004`) and transient bindings in the generic fast cache
-(run `after-fastslot-android-005`: cached resolve 94 ns) were tried on this device and rejected.
-
-After the issue #23 DI fixes (M1: a singleton built while its container is disposed is
-disposed; M8: constructor arguments of one type fill their parameters in order; both
-Unreleased), two reflection runs on `b423ac4`, `audit23-android-007` and `audit23-android-008`,
-measured Nexus at 31.1 / 29.8 ns cached, 5376 / 5200 ns transient and 29521 / 29047 ns startup.
-The two runs before the change (`rc-050`, `after-reset-android-006`) span 27.8–37.1 ns,
-4890–5512 ns and 12872–29180 ns. Every new value lies within that span except
-`audit23-android-007`'s startup, 0.3 µs (1.2%) above its maximum and far less than the drift
-between launches: no regression shows on this device. In the two `audit23` runs Reflex's startup was 13% and 10% faster than Nexus's (in `rc-050` Nexus was 11% faster),
-the launch-to-launch drift described above.
+measured 77.8 µs and 65.3 µs startup and 10.3 µs and 12.3 µs transient in the two runs
+(thermal and clock state). Compare candidates within one run; do not read a library's
+change between the reflection and the generated run as a generated-bindings gain unless it
+is far larger than that drift. The same holds on host: Zenject's transient graph measured
+1306.98 ns in the reflection run and 1882.22 ns in the generated one.
 
 ## Reading
 
-- Nexus leads cached resolution everywhere (2.9–4.0× VContainer, 3.6–5.8× Reflex).
-- Reflection configuration: Nexus leads transient construction on host (17% ahead of
-  VContainer) and in the Mono player (25% ahead of Reflex, 3.6× VContainer); on the device it
-  is last of the three maintained libraries (reflection construction). Startup: Nexus and
-  Reflex are within 1% of each other on host, Nexus is 5% faster in the Mono player and Reflex
-  6% faster on the device; VContainer is 2.3–3.5× behind.
-- Generated configuration: VContainer's generated injectors lead transient construction on
-  every runtime (2.8× Nexus on host, 1.9× in the Mono player, 2.2× on the device); Nexus is
-  second, ahead of Reflex (1.5× on host, 1.2× in the Mono player, 1.8× on the device).
-  Startup: Nexus and Reflex are within 2% of each other on host, Nexus is 10% faster in the
-  Mono player and Reflex 5% faster on the device; VContainer is 2.3–3.1× behind.
-- Transient object creation allocates the three objects (72 B) for Nexus, VContainer
-  and Reflex; singleton caches and prewarm do not change that.
+All statements are read from the tables above; ratios are medians of one run divided by
+another of the same run.
+
+- Cached resolve: Nexus leads in every configuration on every platform: 2.8–4.3×
+  VContainer and 3.4–6.7× Reflex (Zenject is 21.2–35.7× behind).
+- Reflection, transient graph: Nexus leads on host (1.42× ahead of VContainer, 1.94× of
+  Reflex) and in the Mono player (4.31× VContainer, 1.63× Reflex). On the device VContainer
+  leads (3.06 µs), Reflex is second (3.81 µs) and Nexus third (5.22 µs: 1.71× VContainer,
+  1.37× Reflex).
+- Reflection, register/build/first resolve: Nexus leads on host (6.5% ahead of Reflex,
+  2.64× VContainer) and in the Mono player (13.0% ahead of Reflex, 3.48× VContainer); on
+  the device Reflex leads (16.4 µs) and Nexus (24.1 µs) is 1.47× behind it, ahead of
+  VContainer (39.5 µs).
+- Generated, transient graph: VContainer's generated injectors lead on all three runtimes
+  (2.12× ahead of Nexus on host, 1.53× in the Mono player, 1.66× on the device). Nexus is
+  second, ahead of Reflex (1.60× on host, 1.36× in the Mono player, 2.58× on the device).
+  On the device the generated bindings cut Nexus's transient graph from 5.22 to 1.28 µs
+  (4.1×) and VContainer's from 3.06 to 0.77 µs (4.0×); in the Mono player and on host the
+  transient figure of Nexus is not lower in the generated run (370 → 463 ns and 146 → 213 ns),
+  and Zenject drifts upward between those runs by a similar factor (see above).
+- Generated, register/build/first resolve: Nexus leads on host (11.3% ahead of Reflex,
+  2.33× VContainer); Reflex is ahead of Nexus by 0.6% in the Mono player and 1.4% on the
+  device, within the drift described above. VContainer is 1.78–3.08× behind Nexus.
+- Transient object creation allocates the three objects (72 B) for Nexus, VContainer and
+  Reflex (Zenject 432 B). Host register/build/first resolve allocates 1816 B (Nexus),
+  2056 B (Reflex), 5920 B reflection / 5944 B generated (VContainer) and 6216 B (Zenject).
 
 ## Reproduce
 
@@ -154,10 +139,9 @@ and one connected device that allows USB installs):
 
 ```powershell
 ./tools/nexus-comparison/run.ps1 -Dotnet dotnet
-./tools/nexus-comparison/run-unity.ps1 -Dotnet dotnet -RunName local-001 -ArtifactFolder comparison-20261015
-./tools/nexus-comparison/run-unity.ps1 -Dotnet dotnet -RunName local-002 -ArtifactFolder comparison-20261015 -Android
+./tools/nexus-comparison/run-unity.ps1 -Dotnet dotnet -RunName reflection -ArtifactFolder comparison-20261210-reflection -Android
 ./tools/nexus-comparison/run.ps1 -Dotnet dotnet -Generated
-./tools/nexus-comparison/run-unity.ps1 -Dotnet dotnet -RunName local-003 -ArtifactFolder comparison-20261015-generated -Android -Generated
+./tools/nexus-comparison/run-unity.ps1 -Dotnet dotnet -RunName generated -ArtifactFolder comparison-20261210-generated -Android -Generated
 ```
 
 The generated configuration uses its own artifact folder because the analyzer label and the
@@ -165,16 +149,17 @@ define stay in that Unity project.
 
 The scripts pin the competitor commits, refuse modified checkouts, never overwrite
 existing result JSON and record the Nexus source identity. Evidence (local,
-git-ignored): `Nexus/artifacts/comparison-20261015/after-reset-android-006/` and
-`Nexus/artifacts/comparison-20261015-generated/generated-android-002/`. Official releases:
+git-ignored): `Nexus/artifacts/comparison-20261210-reflection/reflection/` and
+`Nexus/artifacts/comparison-20261210-generated/generated/`. Official releases:
 [VContainer 1.19.0](https://github.com/hadashiA/VContainer/releases/tag/1.19.0),
 [Zenject 9.2.0](https://github.com/modesttree/Zenject/releases/tag/9.2.0),
-[Reflex 14.4.0](https://github.com/gustavopsantos/Reflex/releases/tag/14.4.0).
+[Reflex 14.5.0](https://github.com/gustavopsantos/Reflex/releases/tag/14.5.0).
 
 ## Limits
 
 Warm metadata only; cold reflection and code generation, full `Context`
 validation/service startup, scenes and providers, Windows IL2CPP (the comparison tool builds
 no Windows IL2CPP player) and frame p95/p99 are outside this evidence; the device numbers come
-from one phone model. Do not
-compare isolated figures across machines.
+from one phone model. The runs were measured on a workstation where another unrelated
+process may have run, and device numbers drift between launches: compare candidates within
+one run. Do not compare isolated figures across machines.

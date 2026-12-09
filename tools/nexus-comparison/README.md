@@ -8,7 +8,7 @@ From the repository root in PowerShell:
 
 Requires Git and .NET 10 SDK. `-Dotnet` accepts a full SDK executable path.
 The script creates isolated sparse clones, pins VContainer 1.19.0, Zenject 9.2.0 and
-Reflex 14.4.0 by full commit, checks tracked source modifications, then writes JSON and stdout.
+Reflex 14.5.0 by full commit, checks tracked source modifications, then writes JSON and stdout.
 It refuses to silently change an existing checkout at a different revision.
 Third-party sources and build products are ignored; the libraries are not edited.
 

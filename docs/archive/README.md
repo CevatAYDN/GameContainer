@@ -9,6 +9,7 @@ describe the code at their date. Current state lives in the package documentatio
 |---|---|---|---|
 | `CODE-REVIEW-AUDIT-2026-11-08.md` | 2026-11-08 | Turkish code review of `a5d613c3`: the audit script's regex counted comments, and the netcode replay buffer was re-entrant | #344 (`1fee270d`, per-depth replay buffers); moved from `docs/` in #425 |
 | `REMEDIATION-2026-11-09.md` | 2026-11-09 | Evidence-backed working-tree remediation of #344-#352, red/green and independent-review corrections, Unity/host counts and consumer handoffs | Publication and consumer acceptance remain separate; full framework review is tracked in #353 |
+| `PERFORMANCE_COMPARISON-2026-10-15.md` | 2026-10-15 | The core DI comparison with Reflex 14.4.0 on Unity 6000.5.6f1 (host, Mono player, Android IL2CPP; reflection and generated), the package `docs/PERFORMANCE_COMPARISON.md` of that date | Package `docs/PERFORMANCE_COMPARISON.md` (10 December 2026, Reflex 14.5.0, Unity 6000.6.12f1, #429) |
 | `NEXUS_READY.md` | 2026-08-04 → 2026-08-13 | Production-readiness gates with the numbers of that time (86 runtime files, CI status) | `../RELEASE_GATES.md` |
 | `AUDIT_REPORT.md` | 2026-08-05 | Adversarial runtime audit (97 files at the time) | Fixes recorded in the package `CHANGELOG.md` ("Fixed (Adversarial Audit - 2026)") |
 | `AUDIT-2026-08-04.md` | 2026-08-04 | Audit of the 0.4.0 code with status banners added on 2026-08-06 | Package `CHANGELOG.md` |
