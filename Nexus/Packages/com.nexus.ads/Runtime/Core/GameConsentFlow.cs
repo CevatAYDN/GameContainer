@@ -143,6 +143,7 @@ namespace Nexus.Ads
             }
             if (_answers.TryRead(out bool stored))
             {
+                // _apply is not isolated on purpose: an answer that did not reach the mediation must not complete the flow and start ads
                 _apply(stored);
                 Complete();
                 return;
