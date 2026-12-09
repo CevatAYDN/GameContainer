@@ -19,7 +19,7 @@ and Gigawatt 10006 were in App Review, which the earlier rule ("games re-pin one
 forbade. It was the owner-requested consistency pass. If review rejects a build, fix it from the commit that build was made
 from, not from the tip.
 
-Cross-game ads standard: LevelPlay 9.5.1 with native 9.8.0, UnityAds adapter 5.18.0.0, AdMob adapter 5.35.0.0, identical
+Cross-game ads standard: LevelPlay 9.5.1 with native 9.8.0, UnityAds adapter 5.18.0.0, AdMob adapter 5.35.0.0 (corrected 2026-12-09, #462: its Android 5.19.0 is built on the Next-Gen SDK that Google Mobile Ads 11.7.0 excludes in its default mode; the working pair is Android 5.9.0 with iOS 5.19.0.0, Wickling D75 and Gigawatt `07fa62d`), identical
 `LevelPlayVersions.json` (blob `c9c80ed`); UMP consent; rating G; Test tab = Google samples.
 Open: #445 (two core editor tests fail inside Gigawatt), #443, #428, #434-#436 device proofs. No device run was made.
 

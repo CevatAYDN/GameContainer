@@ -350,6 +350,25 @@ namespace Nexus.Ads.Tests
             StringAssert.Contains("set Consent to GoogleUmp", both.fix);
         }
 
+        // #462: Google Mobile Ads 11.7.0 keeps one Android SDK and excludes the other from every Gradle configuration (its default,
+        // Standard, excludes ads-mobile-sdk); LevelPlay's Google adapter 5.10.0 and later is built on ads-mobile-sdk, so LevelPlay
+        // failed its start with NoClassDefFoundError and loaded no ad (Wickling, Gigawatt).
+        [TestCase("5.19.0", false, CheckResult.Fail)]
+        [TestCase("5.10.0", false, CheckResult.Fail)]
+        [TestCase("5.9.0", false, CheckResult.Pass)]
+        [TestCase("5.19.0", true, CheckResult.Pass)]
+        [TestCase("5.9.0", true, CheckResult.Fail)]
+        public void LevelPlayGoogleAdapter_IsBuiltOnTheAndroidSdkGoogleMobileAdsKeeps(string adapter, bool nextGen, CheckResult expected)
+        {
+            WithGoogleConsent("ca-app-pub-1111111111111111~2222222222");
+            _probe.Files["Assets/LevelPlay/Editor/ISAdMobAdapterDependencies.xml"] = "<dependencies><androidPackages>"
+                + "<androidPackage spec=\"com.unity3d.ads-mediation:admob-adapter:" + adapter + "\" /></androidPackages></dependencies>";
+            _probe.Files["Assets/GoogleMobileAds/Resources/GoogleMobileAdsSettings.asset"] = "MonoBehaviour:\n  overrideDefaultGmaAndroidSdk: "
+                + (nextGen ? 1 : 0) + "\n  selectedGmaAndroidSdk: " + (nextGen ? 1 : 0) + "\n";
+
+            Assert.AreEqual(expected, Check(Run(AdsValidator.Tab.Release), "android.admob.adapter").Result);
+        }
+
         [Test]
         public void GoogleSdk_BesideLevelPlay_NeedsAnAppId_AndNoSampleOneInARelease()
         {

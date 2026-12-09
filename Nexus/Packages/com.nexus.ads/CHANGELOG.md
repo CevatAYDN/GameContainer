@@ -1,5 +1,15 @@
 # Changelog
 
+## The validator stops a LevelPlay Google adapter that Google Mobile Ads leaves without its SDK (#462)
+
+- New check `android.admob.adapter` (Android, LevelPlay with Google Mobile Ads): **Fail** when the adapter in
+  `Assets/LevelPlay/Editor/ISAdMobAdapterDependencies.xml` is built on the SDK the plugin excludes. Google Mobile Ads 11.7.0's
+  default Standard mode applies `legacy_gma_exclusions.gradle`, which removes `ads-mobile-sdk`, the SDK of adapter 5.10.0 and
+  later; its NextGen mode removes `play-services-ads`, which 5.9.0 and earlier use. LevelPlay's start then failed with
+  `NoClassDefFoundError` and no ad loaded (Wickling, Gigawatt). The fix names both ways out: adapter 5.9.0, or the other
+  plugin mode. `AdsValidatorTests.LevelPlayGoogleAdapter_IsBuiltOnTheAndroidSdkGoogleMobileAdsKeeps` (5 cases, red before).
+  The adapter 5.10.0+ with NextGen pair passes the check but was not run on a device.
+
 ## A failed build no longer leaves `NEXUS_ADS_FAULT_TESTS` in ProjectSettings (#460)
 
 - `AdsFaultBuildSymbols` saves a target's defines without the symbol before a build, so a symbol left by a failed build

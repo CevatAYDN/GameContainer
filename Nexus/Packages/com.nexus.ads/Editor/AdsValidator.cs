@@ -311,6 +311,34 @@ namespace Nexus.Ads.Editor
         }
 
         /// <summary>Outside a player build the tracked GMA asset is blank by design; the build writes the tab's App ID (from NexusAdsIds.local.json) into it. Blank in the tab too means the json is missing.</summary>
+        internal const string LevelPlayGoogleAdapterFile = "Assets/LevelPlay/Editor/ISAdMobAdapterDependencies.xml";
+        internal const string GoogleMobileAdsSettingsFile = "Assets/GoogleMobileAds/Resources/GoogleMobileAdsSettings.asset";
+        // Unity's Android changelog of the adapter: 5.10.0 "Migrated to Google Ads Next Gen SDK"; 5.9.0 and earlier use play-services-ads.
+        private static readonly Version FirstNextGenGoogleAdapter = new Version(5, 10, 0);
+
+        // Google Mobile Ads (11.7.0) keeps one Android SDK and excludes the other from every Gradle configuration: its default,
+        // Standard, applies legacy_gma_exclusions.gradle (no ads-mobile-sdk); NextGen applies next_gen_exclusions.gradle (no
+        // play-services-ads). An adapter built on the excluded SDK throws NoClassDefFoundError at LevelPlay's start (#462).
+        private static AdsCheck GoogleAdapterCheck(IProjectProbe probe)
+        {
+            var spec = System.Text.RegularExpressions.Regex.Match(probe.ProjectFileText(LevelPlayGoogleAdapterFile) ?? "", @"admob-adapter:(\d+(?:\.\d+){1,3})");
+            if (!spec.Success || !Version.TryParse(spec.Groups[1].Value, out var adapter)) return null;
+            string gma = probe.ProjectFileText(GoogleMobileAdsSettingsFile) ?? "";
+            bool nextGen = System.Text.RegularExpressions.Regex.IsMatch(gma, @"overrideDefaultGmaAndroidSdk:\s*1\b")
+                && System.Text.RegularExpressions.Regex.IsMatch(gma, @"selectedGmaAndroidSdk:\s*1\b");
+            bool adapterNextGen = adapter >= FirstNextGenGoogleAdapter;
+            string version = spec.Groups[1].Value;
+            string kept = nextGen ? "its NextGen Android SDK (ads-mobile-sdk)" : "its Standard Android SDK (play-services-ads, the plugin's default)";
+            if (adapterNextGen == nextGen)
+                return new AdsCheck("android.admob.adapter", CheckResult.Pass, "LevelPlay's Google adapter " + version + " is built on the SDK Google Mobile Ads keeps, " + kept);
+            return new AdsCheck("android.admob.adapter", CheckResult.Fail,
+                "LevelPlay's Google adapter " + version + " (" + LevelPlayGoogleAdapterFile + ") is built on " + (adapterNextGen ? "the Next-Gen SDK (ads-mobile-sdk)" : "play-services-ads")
+                + ", but Google Mobile Ads uses " + kept + " and excludes the other from the Gradle build: LevelPlay's start fails with NoClassDefFoundError and no ad loads.",
+                adapterNextGen
+                    ? "declare com.unity3d.ads-mediation:admob-adapter:5.9.0 (the last on play-services-ads) in " + LevelPlayGoogleAdapterFile + ", or select the NextGen Android SDK in Assets > Google Mobile Ads > Settings."
+                    : "declare admob-adapter 5.10.0 or later in " + LevelPlayGoogleAdapterFile + ", or select the Standard Android SDK in Assets > Google Mobile Ads > Settings.");
+        }
+
         private static AdsCheck DeferredAppId(string tabAppId, bool failWhenBlank) => !string.IsNullOrWhiteSpace(tabAppId)
             ? new AdsCheck("android.admob.appid", CheckResult.Warn, "the Google Mobile Ads settings asset is blank in git by design; its App ID is written into it at build time from " + AdsIdsFile.FileName + " (" + "tab: '" + tabAppId.Trim() + "').")
             : new AdsCheck("android.admob.appid", failWhenBlank ? CheckResult.Fail : CheckResult.Warn, "the Google Mobile Ads settings asset is blank and the tab carries no AdMob App ID: " + AdsIdsFile.FileName + " is missing or has none; the build has nothing to write into it.", "create it with Nexus > Ads > Export Local Ids File (or fill the tab's AdMob App ID).");
@@ -351,6 +379,13 @@ namespace Nexus.Ads.Editor
                         "enter the game's AdMob App ID in Assets > Google Mobile Ads > Settings."));
                 else
                     report.Add(new AdsCheck("android.admob.appid", CheckResult.Pass, AdMobSampleIds.IsSample(appId) ? "Google Mobile Ads settings asset carries Google's sample App ID (development builds only)" : "Google Mobile Ads settings asset carries an App ID"));
+            }
+
+            // LevelPlay's Google adapter must be built on the Android SDK Google Mobile Ads keeps (issue #462)
+            if (platform == AdPlatform.Android && kind == AdProviderKind.LevelPlay && probe.SdkInstalled(AdProviderKind.AdMob))
+            {
+                var googleAdapter = GoogleAdapterCheck(probe);
+                if (googleAdapter != null) report.Add(googleAdapter);
             }
 
             bool adFree = release && settings.AdFreeRelease;
