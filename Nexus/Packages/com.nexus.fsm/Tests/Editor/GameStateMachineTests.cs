@@ -185,6 +185,25 @@ namespace Nexus.Editor.Tests
             using (fsm) { Assert.AreEqual(BootThenMenu, sequence); Assert.AreSame(menu, fsm.CurrentState); }
         }
 
+        // #506 follow-up: a request with a token derived from the state's own is cancelled by the supersession and dropped; the
+        // drop is logged in every build instead of being silent.
+        [TestCase(false)]
+        [TestCase(true)]
+        public async Task ARequestWithATokenDerivedFromTheStatesOwn_IsDroppedWithAWarning(bool fromExit)
+        {
+            UnityEngine.TestTools.LogAssert.Expect(UnityEngine.LogType.Warning, new System.Text.RegularExpressions.Regex(@"MenuScripted.*cancelled.*dropped"));
+            var (fsm, menu, sequence) = await RunNested(fromExit, async (m, ct) =>
+            {
+                var linked = CancellationTokenSource.CreateLinkedTokenSource(ct);   // not disposed: the queued request still reads its token
+                await m.ChangeStateAsync(typeof(MenuScripted), linked.Token);
+            });
+            using (fsm)
+            {
+                Assert.AreEqual("BootScripted.enter,BootScripted.exit", sequence, "the request never enters its state");
+                Assert.AreNotSame(menu, fsm.CurrentState);
+            }
+        }
+
         [TestCase(false)]
         [TestCase(true)]
         public async Task AQueuedRequestWhoseEnterThrows_IsLogged_AndTheMachineStaysUsable(bool fromExit)

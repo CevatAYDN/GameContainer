@@ -199,14 +199,20 @@ namespace Nexus.Core.FSM
             // the callback that awaits it is what lets the transition finish. It is queued behind it and the call returns at
             // once (#506). The token the state received is cancelled by that very supersession, so it cannot bound the request.
             if (ct == running.Token) ct = CancellationToken.None;
-            _ = ObserveFaultAsync(ChangeStateCoreAsync(stateType, ct, args));
+            _ = ObserveFaultAsync(ChangeStateCoreAsync(stateType, ct, args), stateType, ct);
             return Task.CompletedTask;
         }
 
-        // Nobody awaits the queued transition, so a failure is logged instead of going unobserved (#321, #334).
-        private static async Task ObserveFaultAsync(Task queued)
+        // Nobody awaits the queued transition, so a failure is logged instead of going unobserved (#321, #334). A request whose
+        // token was cancelled (one derived from the state's own is cancelled by the supersession) never entered its state: logged (#506).
+        private async Task ObserveFaultAsync(Task queued, Type stateType, CancellationToken ct)
         {
-            try { await queued; }
+            try
+            {
+                await queued;
+                if (ct.IsCancellationRequested && CurrentState?.GetType() != stateType)
+                    NexusLog.WarnAlways($"[GameStateMachine] The request for {stateType.Name} made inside a state callback was cancelled with its token and dropped; pass CancellationToken.None or the token the state received.");
+            }
             catch (Exception ex)
             {
                 if (NexusRuntime.Logger != null) NexusRuntime.Logger.LogException(ex);
