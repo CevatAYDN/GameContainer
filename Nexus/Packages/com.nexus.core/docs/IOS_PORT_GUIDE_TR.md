@@ -86,6 +86,7 @@ Unity 6000.6'da release build Simulator'u hedefleyemez; release davranisini tele
 
 ## App Store Connect (liste)
 
+- **SDK**: Nisan 2027'den itibaren iOS ve iPadOS yuklemeleri iOS 27 SDK'si ya da uzeri ile derlenmis olmali ([Apple haberi, 2026-09-09](https://developer.apple.com/news?id=k1mtkt1k)); o tarihten sonraki ilk yuklemeden once onu getiren Xcode'u planlayin.
 - **Ekran goruntuleri**: gerekli iPhone yuvasi **6.3"** (1206 x 2622), uygulama iPad'de calisiyorsa ayrica iPad 13" (2064 x 2752).
 - **Ad** 30 karakter, alt baslik 30, anahtar kelimeler 100 **bayt** (ASCII disi harfler 2 sayilir). Her yerellestirmenin kendi metni ve ekran goruntusu gerekir.
 - **Yas derecelendirmesi**, fiyatlandirma, test edilmedikce Mac ve Vision Pro kapali.

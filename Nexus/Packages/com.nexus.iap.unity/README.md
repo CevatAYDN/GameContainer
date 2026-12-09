@@ -13,6 +13,8 @@ This package by git URL, pinned to a commit of the repository (the full 40-chara
 It depends on `com.unity.purchasing` 5.4.4 (installed by the Package Manager). Unity Gaming
 Services are not started by the adapter; Google Play and App Store purchases do not need them.
 
+Play Billing Library: Google no longer accepts version 7 (deadline 2026-08-31, extension 2026-11-01); version 8's deadline is 2027-08-31 ([deprecation FAQ](https://developer.android.com/google/play/billing/deprecation-faq), read 2026-12-10). Every Unity IAP version the adapter supports (5.4.4, the minimum, to 5.6.2) bundles `com.android.billingclient:billing:9.0.0`.
+
 ## Use
 
 ```csharp

@@ -86,6 +86,7 @@ A release build cannot target the Simulator on Unity 6000.6; check release behav
 
 ## App Store Connect (the listing)
 
+- **SDK**: from April 2027 iOS and iPadOS uploads must be built with the iOS 27 SDK or later ([Apple news, 2026-09-09](https://developer.apple.com/news?id=k1mtkt1k)); plan the Xcode that ships it before the first upload after that date.
 - **Screenshots**: the required iPhone slot is **6.3"** (1206 x 2622), plus iPad 13" (2064 x 2752) when the app runs on iPad.
 - **Name** 30 characters, subtitle 30, keywords 100 **bytes** (non-ASCII letters count 2). Each localization needs its own texts and screenshots.
 - **Age rating**, pricing, Mac and Vision Pro off unless tested.

@@ -75,6 +75,7 @@ The Families rule (ads to children only from Families Self-Certified Ads SDKs, n
 | "Ad fraud is strictly prohibited." | **Developer**; **Code** `UnregisteredDevice`, `TestModeRequired`. |
 | Advertising ID: "must only be used for advertising and user analytics"; apps targeting Android 13 "will need to declare a Google Play services normal permission in the manifest file" (`com.google.android.gms.permission.AD_ID`). | **Validator** (`android.adid`, custom manifest only: a warning when an Android 13+ target's manifest lacks the permission, a fail when a child-directed app's does not remove it); **Code**: `AdsBootstrap` reads the id only where the gate compares it with the Test tab's device list (a development build with a mediation selected, its test mode on and no sample units). It reads it before the consent flow, because that comparison decides whether the SDK starts at all; a release build, the editor and a game without a mediation never read it (#133). The id stays in memory for the debug panel and appears in text only in a development build's `UnregisteredDevice` warning; the package neither stores nor sends it. **Developer**: the Play Console advertising-id declaration. |
 | Target API (read 2026-11-01): new apps and app updates "must target Android 16 (API level 36) or higher to be submitted to Google Play" from 2026-08-31, with an extension to 2026-11-01 on request; existing apps "must target Android 15 (API level 35) or higher to remain available to new users". | **Validator** `android.targetapi`: below API 36 a fail on the Release tab, which stops a release build in the pre-build hook, and a warning on the Test tab; Automatic is read as the API level it builds with (#194). |
+| 16 KB page size (read 2026-12-10, [Support 16 KB page sizes](https://developer.android.com/guide/practices/page-sizes)): apps targeting Android 15 (API level 35) or higher whose updates do not support 16 KB page sizes cannot be published from 2027-02-01. | **Developer**: every native library in the game, SDKs included. **Evidence**: gate 9 in [RELEASE_GATES](../../../../docs/RELEASE_GATES.md) checks the 16 KB alignment of the ARM64 libraries in the framework's own APK (a binary check, not a runtime proof on 16 KB pages). |
 | App content: "You must declare whether or not your app contains ads"; "You must declare your app's target age group"; privacy and security practices (Data safety). | **Developer**: Play Console declarations; the Setup tab's checklist names all three. |
 | Families: "you must use only Families self-certified ads SDK versions" (child-only apps); "Apps that solely target children must not transmit Android advertising identifier (AAID)" and "should not request AD_ID permission when targeting Android API 33 or higher" (read 2026-11-01); mixed audiences need "a neutral age screen"; "Don't serve personalized ads to children"; rewarded or opt-in ads that interrupt play must be closable within 5 seconds; no "Interstitial monetization and advertising displayed immediately upon app launch"; no "Multiple ad placements on a page". | **Code** `ChildSettingsForwarded` (LevelPlay: the advertising-id opt-out and the Families networks only, below), `InterstitialNaturalBreakOnly`, `NoStackedAds`; **Validator** `child.mediation`, `child.networks`, `android.adid` (a child-directed app fails unless its custom manifest removes AD_ID, which the ad SDKs add on merge); **Developer** age screen and content, and the per-user flags of a mixed-audience app. |
 
@@ -95,9 +96,11 @@ their former names):
 | Pangle | no | not listed |
 | Meta Audience Network | no | not listed |
 
-Google also states the program "is not currently accepting new applicants". A game that targets
-children therefore cannot use MAX as its mediation and must keep Mintegral, Pangle and Meta out of its
-mediation groups; the validator warns on that combination.
+Google's policy announcement of 2026-10-29 says "New applicants can now join this program"
+([Families Self-Certified Ads SDK program](https://support.google.com/googleplay/android-developer/answer/18100766), read 2026-12-10).
+New SDKs can now join the list, but MAX, Mintegral, Pangle and Meta were not re-checked on it for
+this register, so a game that targets children checks Google's list before it uses them; until the
+register is re-checked the validator keeps warning on that combination. What the game must do does not change: only certified SDKs in a Families app.
 
 ## AppLovin MAX
 

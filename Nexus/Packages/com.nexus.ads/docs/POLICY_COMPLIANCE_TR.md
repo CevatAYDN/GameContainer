@@ -74,6 +74,7 @@ Aileler kuralı (çocuklara reklam yalnızca Families Self-Certified Ads SDK'lar
 | "Ad fraud is strictly prohibited." (Reklam sahtekârlığı kesinlikle yasaktır.) | **Geliştirici**; **Kod** `UnregisteredDevice`, `TestModeRequired`. |
 | Reklam kimliği yalnızca reklam ve analitik için; Android 13 hedefleyen uygulamalar manifest'te `com.google.android.gms.permission.AD_ID` iznini bildirmek zorunda. | **Doğrulayıcı** (`android.adid`, yalnızca özel manifest: Android 13+ hedefin manifest'i izni taşımıyorsa uyarı, çocuklara yönelik uygulamanınki izni kaldırmıyorsa hata); **Kod**: `AdsBootstrap` kimliği yalnızca kapının onu Test sekmesinin cihaz listesiyle karşılaştırdığı yerde okur (mediation seçili, test modu açık ve örnek birim kullanmayan bir development build). Bu karşılaştırma SDK'nın başlayıp başlamayacağına karar verdiği için okuma onay akışından önce yapılır; release build, editör ve mediation seçmemiş oyun kimliği hiç okumaz (#133). Kimlik hata ayıklama paneli için bellekte kalır, metin olarak yalnızca development build'in `UnregisteredDevice` uyarısında görünür; paket onu ne saklar ne gönderir. **Geliştirici**: Play Console reklam kimliği beyanı. |
 | Hedef API (2026-11-01'de okundu): yeni uygulamalar ve güncellemeler 2026-08-31'den itibaren "must target Android 16 (API level 36) or higher to be submitted to Google Play" (Google Play'e gönderilmek için Android 16, API 36 ya da üstünü hedeflemeli), istek üzerine 2026-11-01'e uzatma; mevcut uygulamalar yeni kullanıcılara açık kalmak için API 35 ya da üstünü hedeflemeli. | **Doğrulayıcı** `android.targetapi`: API 36'nın altı Release sekmesinde hata (pre-build kancası release build'i durdurur), Test sekmesinde uyarı; Otomatik, build'in kullandığı API düzeyi olarak okunur (#194). |
+| 16 KB sayfa boyutu (2026-12-10'da okundu, [Support 16 KB page sizes](https://developer.android.com/guide/practices/page-sizes)): Android 15 (API 35) ya da üstünü hedefleyen ve güncellemeleri 16 KB sayfa boyutunu desteklemeyen uygulamalar 2027-02-01'den itibaren yayımlanamaz. | **Geliştirici**: oyundaki her yerel kütüphane, SDK'lar dahil. **Kanıt**: [RELEASE_GATES](../../../../docs/RELEASE_GATES.md) içindeki kapı 9, framework'ün kendi APK'sındaki ARM64 kütüphanelerinin 16 KB hizalamasını denetler (ikili denetim, 16 KB sayfalarda çalışma kanıtı değil). |
 | Uygulama içeriği: reklam içerip içermediği, hedef yaş grubu, gizlilik ve güvenlik uygulamaları (Data safety) beyan edilir. | **Geliştirici**: Play Console beyanları; Kurulum sekmesinin kontrol listesi üçünü de adlandırır. |
 | Aileler: yalnızca çocuklara yönelik uygulamalar yalnızca öz-sertifikalı SDK sürümlerini kullanır; bu uygulamalar Android reklam kimliğini (AAID) göndermez ve API 33+ hedefte AD_ID iznini istemez (2026-11-01'de okundu); karma kitle "nötr yaş ekranı" ister; çocuklara kişiselleştirilmiş reklam yok; oyunu kesen ödüllü/opt-in reklam 5 saniyede kapatılabilmeli; açılışta geçiş reklamı yok; sayfada birden çok reklam yeri yok. | **Kod** `ChildSettingsForwarded` (LevelPlay: reklam kimliğinden çıkış ve yalnızca Aileler ağları, aşağıda), `InterstitialNaturalBreakOnly`, `NoStackedAds`; **Doğrulayıcı** `child.mediation`, `child.networks`, `android.adid` (çocuklara yönelik uygulama, özel manifest'i reklam SDK'larının birleştirmede eklediği AD_ID'yi kaldırmıyorsa hata alır); **Geliştirici** yaş ekranı ve içerik, karma kitlede kullanıcı başına bayraklar. |
 
@@ -94,10 +95,12 @@ adlarıyla geçiyor):
 | Pangle | hayır | listede yok |
 | Meta Audience Network | hayır | listede yok |
 
-Google ayrıca programın "is not currently accepting new applicants" (şu an yeni başvuru almıyor)
-olduğunu belirtiyor. Çocukları hedefleyen bir oyun bu yüzden MAX'i mediation olarak kullanamaz ve
-Mintegral, Pangle ve Meta'yı mediation gruplarının dışında tutmak zorundadır; doğrulayıcı bu
-bileşimde uyarır.
+Google'ın 2026-10-29 tarihli politika duyurusu "New applicants can now join this program" (yeni başvurular artık programa katılabilir) diyor
+([Families Self-Certified Ads SDK programı](https://support.google.com/googleplay/android-developer/answer/18100766), 2026-12-10'da okundu).
+Listeye artık yeni SDK'lar katılabilir, ama MAX, Mintegral, Pangle ve Meta bu kayıt için listede
+yeniden kontrol edilmedi; çocukları hedefleyen bir oyun bunları kullanmadan önce Google'ın listesine
+bakar; kayıt yeniden kontrol edilene kadar doğrulayıcı bu bileşimde uyarmaya devam eder. Oyunun yapması gereken değişmez: Aileler uygulamasında
+yalnızca sertifikalı SDK'lar.
 
 ## AppLovin MAX
 

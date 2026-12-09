@@ -10,6 +10,8 @@ packages (`com.nexus.ads.levelplay`, the `Nexus.Ads.AdMob` and `Nexus.Ads.AdMob.
 ## [Unreleased]
 
 ### Fixed
+- **The policy register states the store requirements of 2026-10 to 2027** (issue #518, `docs/POLICY_COMPLIANCE.md` and its Turkish file). The Families Self-Certified Ads SDK program accepts new applicants again (Google's announcement of 2026-10-29; the register still said it did not), and the register now carries Google Play's 16 KB page size rule (updates from 2027-02-01) with gate 9 as the framework's evidence. Read on the official pages on 2026-12-10; docs only.
+
 - **LevelPlay's iOS `-ObjC` write is tested** (issue #435, `com.nexus.ads.levelplay`; the issue stays open: no Xcode build). The post-process's PBXProject write and read-back moved to `LevelPlayIosPbx` (iOS target only, like the post-process); `LevelPlayIosPbxTests.ObjCIsAddedOnceToUnityFramework_AndASecondRunLeavesTheProjectAsItIs` runs it on a sample `project.pbxproj`. In the LevelPlay proof project with `-buildTarget iOS`: red with the write disabled 1 / 0 / 1, green with the iOS rule tests 11 / 11 (Unity 6000.6.8f1).
 
 - **A throwing consent callback or subscriber no longer hides the player's answer** (issue #510). `GameConsentFlow` and `UmpConsentFlow` ran the close or completion callback before `Changed`, `ConsentAnswerStore.Write` raised `Changed` before applying the answer, and `GameConsent` raised `AnswerChanged` before it built the flow; one throw skipped the rest, so the US privacy signal could miss an answer. Each subscriber and callback now runs alone and the throw is logged. Harness `FullReviewAdsGameConsentTests` (red `completed boom`, `store boom`); EditMode `GameConsentFlowTests`.
