@@ -1269,15 +1269,16 @@ namespace Nexus.Core.Services
 
         /// <summary>
         /// Writes every pending change and answers false only when one of <paramref name="keys"/> failed to write or delete (issue #466):
-        /// a key that fails for another reason stays pending for the next save without failing these. False after disposal.
+        /// a key that fails for another reason stays pending for the next save without failing these. False during and after disposal.
         /// </summary>
         public bool TrySaveKeys(IReadOnlyCollection<string> keys)
         {
             if (keys == null) throw new ArgumentNullException(nameof(keys));
-            lock (_lock) { if (_disposed) return false; }
+            // while disposing SetString refuses values, so a key that is not pending was not necessarily written
+            lock (_lock) { if (_disposed || _disposing) return false; }
             var failed = new HashSet<string>(StringComparer.Ordinal);
             SavePending(confirmationRequired: false, failed);
-            lock (_lock) { if (_disposed) return false; }
+            lock (_lock) { if (_disposed || _disposing) return false; }
             foreach (var key in keys)
                 if (failed.Contains(key)) return false;
             return true;

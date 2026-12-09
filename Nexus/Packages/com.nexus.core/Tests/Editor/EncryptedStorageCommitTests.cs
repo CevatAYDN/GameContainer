@@ -112,6 +112,34 @@ namespace Nexus.Editor.Tests
 #if UNITY_EDITOR
         [Test]
 #endif
+        public void TrySaveKeys_DuringDispose_DoesNotConfirmAKeyTheStoreRefused()
+        {
+            // #466 review: SetString refuses a value while the store disposes, so the key is never dirty and was reported written
+            using var files = new Files();
+            var store = files.OpenBlocking();
+            store.SetString("value", "before");
+            Require(store.TrySave(), "baseline: the hook runs on replacing an existing file");
+            store.SetString("value", "flushed by Dispose");
+            bool ran = false, confirmed = true;
+            store.AfterReplace = () =>
+            {
+                ran = true;
+#if UNITY_EDITOR
+                UnityEngine.TestTools.LogAssert.Expect(UnityEngine.LogType.Warning,
+                    new System.Text.RegularExpressions.Regex(@"SetString\('wallet'\).*after Dispose"));
+#endif
+                store.SetString("wallet", "refused");
+                confirmed = store.TrySaveKeys(new[] { "wallet" });
+            };
+            store.Dispose();
+            Require(ran, "test setup: Dispose's final save must write the pending key");
+            Require(!confirmed, "a key the disposing store refused must not be confirmed");
+            Require(files.Open().GetString("wallet", null) == null, "the refused value never reached the disk");
+        }
+
+#if UNITY_EDITOR
+        [Test]
+#endif
         public void AutoSaveFailure_RemainsUnconfirmed_AndReopensThePreviousValue()
         {
             using var files = new Files();
