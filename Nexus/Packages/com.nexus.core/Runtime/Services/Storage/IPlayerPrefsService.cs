@@ -91,6 +91,21 @@ namespace Nexus.Core.Services
         /// writing its RAM value over the import. A custom store needs no member: the default never raises it.
         /// </summary>
         event System.Action<string> KeyImported { add { } remove { } }
+
+        /// <summary>
+        /// Takes the keys whose import is committed but whose <see cref="KeyImported"/> has not finished (issue #505); each import is
+        /// handed out once, to the first caller. A service that keeps its
+        /// own copy of a key (the economy) takes these in before it writes or judges anything. The default is none; a decorator
+        /// around <c>EncryptedStorageService</c> forwards this and <see cref="HoldImports"/>, or the economy cannot see them.
+        /// </summary>
+        string[] TakeUnannouncedImportedKeys() => System.Array.Empty<string>();
+
+        /// <summary>
+        /// Opens a scope in which no import of this store commits (issue #505): a writer that read its value before an import cannot
+        /// write that old value over it. Dispose it when the writes are done; it must not wait for an import. The default is null
+        /// (<c>using</c> accepts it): the store has no imports.
+        /// </summary>
+        System.IDisposable HoldImports() => null;
     }
 
     /// <summary>Opt-in confirmation for consumers whose throwing callback retains a delivery receipt.</summary>

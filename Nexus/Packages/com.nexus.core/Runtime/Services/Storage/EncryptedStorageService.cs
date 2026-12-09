@@ -95,18 +95,40 @@ namespace Nexus.Core.Services
         private readonly Dictionary<string, long> _keyVersions = new(StringComparer.Ordinal);
         // Under _lock: keys whose import is committed but whose KeyImported has not finished (#505). A subscriber that writes its
         // own copy in that gap (the economy's flush) asks for them first, so it cannot write its old value over the import.
-        private readonly Dictionary<string, int> _unannouncedImports = new(StringComparer.Ordinal);
+        // The value is the serial of the key's latest import, so an import's end only forgets its own entry.
+        private readonly Dictionary<string, long> _unannouncedImports = new(StringComparer.Ordinal);
 
-        internal string[] UnannouncedImportedKeys()
+        // Imports commit under this gate; a writer that must not be overtaken by one runs inside it (#505). Lock order: gate, then _writeLock, then _lock.
+        private readonly object _importGate = new();
+
+        public IDisposable HoldImports()
+        {
+            System.Threading.Monitor.Enter(_importGate);
+            return _importHold ??= new ImportHold(_importGate);
+        }
+
+        private ImportHold _importHold;
+
+        private sealed class ImportHold : IDisposable
+        {
+            private readonly object _gate;
+            public ImportHold(object gate) { _gate = gate; }
+            public void Dispose() => System.Threading.Monitor.Exit(_gate);
+        }
+
+        // Each import is handed out once: a second take must not apply the same import again over a later change.
+        public string[] TakeUnannouncedImportedKeys()
         {
             lock (_lock)
             {
                 if (_unannouncedImports.Count == 0) return Array.Empty<string>();
                 var keys = new string[_unannouncedImports.Count];
                 _unannouncedImports.Keys.CopyTo(keys, 0);
+                _unannouncedImports.Clear();
                 return keys;
             }
         }
+        private long _importSerial;
         private long _mutationVersion;
         private readonly object _lock = new();
         private volatile bool _disposed;
@@ -1026,6 +1048,8 @@ namespace Nexus.Core.Services
                 return false;
             }
             string refused = null;
+            bool gateTaken = false;
+            long serial = 0;
             try
             {
                 byte[] rawData;
@@ -1043,6 +1067,8 @@ namespace Nexus.Core.Services
                     return ImportRefused(key, "the data fails its integrity check: it was exported for another key or under another storage seed " +
                         "(StorageKeyBinding.Device on another phone, another salt, or a seed replaced since), or it was changed", out failure);
 
+                // Held to the end of the commit, released before the notification: a writer inside WithImportsSettled waits (#505).
+                System.Threading.Monitor.Enter(_importGate, ref gateTaken);
                 string path;
                 long version;
                 lock (_lock)
@@ -1073,8 +1099,7 @@ namespace Nexus.Core.Services
                                     _cache[key] = value;
                                     BumpKeyVersionLocked(key);
                                     _dirtyKeys.Remove(key);
-                                    _unannouncedImports.TryGetValue(key, out int open);
-                                    _unannouncedImports[key] = open + 1;
+                                    _unannouncedImports[key] = serial = ++_importSerial;
                                 }
                                 else refused = "the key was written while the import waited, and that newer value is kept";
                             }
@@ -1086,6 +1111,7 @@ namespace Nexus.Core.Services
             {
                 refused = $"{ex.GetType().Name}: {ex.Message}";
             }
+            finally { if (gateTaken) System.Threading.Monitor.Exit(_importGate); }
             if (refused != null) return ImportRefused(key, refused, out failure);
             failure = null;
             try { RaiseKeyImported(key); }
@@ -1093,10 +1119,7 @@ namespace Nexus.Core.Services
             {
                 lock (_lock)
                 {
-                    if (_unannouncedImports.TryGetValue(key, out int open))
-                    {
-                        if (open <= 1) _unannouncedImports.Remove(key); else _unannouncedImports[key] = open - 1;
-                    }
+                    if (_unannouncedImports.TryGetValue(key, out long latest) && latest == serial) _unannouncedImports.Remove(key);
                 }
             }
             return true;

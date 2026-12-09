@@ -717,6 +717,138 @@ namespace Nexus.Editor.Tests
                 $"an EarnOnce between the import and its notification must land on the imported balance: applied={gapApplied}, durable={durable}, ram={economy.GetBalance("coin")}; expected true/107/107 with both receipts kept.");
         }
 
+#if UNITY_EDITOR
+        [Test]
+#endif
+        public void Import_FlushThatAlreadyReadTheOldBalance_DoesNotWriteItOverTheImport()
+        {
+            using var files = new Files();
+            Seed(files, false);
+            var inner = files.Open();
+            var committed = new ManualResetEventSlim();
+            inner.KeyImported += _ => committed.Set(); // registered before the economy's: fires at the import's commit
+            var store = new Wrapped(inner);
+            var economy = files.Economy(store);
+            Require(economy.GetBalance("coin") == 1000, "fixture balance");
+            string payload = inner.ExportEncryptedSaveData(LongKey);
+            var atWrite = new ManualResetEventSlim();
+            var release = new ManualResetEventSlim();
+            store.BeforeSetLong = () => { atWrite.Set(); release.Wait(10000); };
+            var flush = Task.Run(() => economy.Earn("coin", 5)); // RAM 1005, its flush stops before the store write
+            Require(atWrite.Wait(10000), "the flush must reach the store write");
+            store.BeforeSetLong = null;
+            var import = Task.Run(() => inner.ImportEncryptedSaveData(LongKey, payload));
+            // Without a guard the import commits while the flush waits; with one it waits for the flush. Either way it ends.
+            committed.Wait(500);
+            release.Set();
+            Require(Task.WaitAll(new Task[] { flush, import }, 10000) && import.Result, "both operations must finish and the import succeed");
+            long durable = files.Open().GetLong(LongKey, -1);
+            Require(durable == 1000 && economy.GetBalance("coin") == 1000,
+                $"a flush that read the old balance before the import committed must not write it over the import: durable={durable}, ram={economy.GetBalance("coin")}; expected 1000/1000.");
+        }
+
+#if UNITY_EDITOR
+        [Test]
+#endif
+        public void Import_FlushBeforeTheNotification_ThroughAForwardingDecorator_DoesNotWriteTheOldBalanceOverTheImport()
+        {
+            using var files = new Files();
+            Seed(files, false);
+            var throttler = new SaveThrottler { TimeProvider = new Clock() };
+            throttler.ForceSave("economy", () => { });
+            var inner = files.Open();
+            inner.KeyImported += _ => throttler.Flush();
+            var economy = files.Economy(new Wrapped(inner), throttler);
+            Require(economy.GetBalance("coin") == 1000, "fixture balance");
+            string payload = inner.ExportEncryptedSaveData(LongKey);
+            economy.Earn("coin", 5);
+            Require(inner.ImportEncryptedSaveData(LongKey, payload), "the import must succeed");
+            throttler.Flush();
+            long durable = files.Open().GetLong(LongKey, -1);
+            throttler.OnDispose();
+            Require(durable == 1000 && economy.GetBalance("coin") == 1000,
+                $"a store wrapped by a decorator must be drained too: durable={durable}, ram={economy.GetBalance("coin")}; expected 1000/1000.");
+        }
+
+#if UNITY_EDITOR
+        [Test]
+#endif
+        public void Import_SpendBeforeTheNotification_IsJudgedAgainstTheImportedBalance()
+        {
+            using var files = new Files();
+            Seed(files, false);
+            var inner = files.Open();
+            EconomyService economy = null;
+            bool gapSpend = true;
+            inner.KeyImported += _ => gapSpend = economy.Spend("coin", 3000);
+            economy = files.Economy(inner);
+            Require(economy.GetBalance("coin") == 1000, "fixture balance");
+            string payload = inner.ExportEncryptedSaveData(LongKey);
+            economy.Earn("coin", 4000); // RAM 5000, persisted
+            Require(inner.ImportEncryptedSaveData(LongKey, payload), "the import must succeed");
+            Require(!gapSpend && economy.GetBalance("coin") == 1000 && files.Open().GetLong(LongKey, -1) == 1000,
+                $"a spend between the import and its notification must meet the imported balance: approved={gapSpend}, ram={economy.GetBalance("coin")}; expected false/1000.");
+        }
+
+#if UNITY_EDITOR
+        [Test]
+#endif
+        public void Import_EarnBeforeTheNotification_LandsOnTheImportedBalance()
+        {
+            using var files = new Files();
+            Seed(files, false);
+            var inner = files.Open();
+            EconomyService economy = null;
+            inner.KeyImported += _ => economy.Earn("coin", 7);
+            economy = files.Economy(inner);
+            Require(economy.GetBalance("coin") == 1000, "fixture balance");
+            string payload = inner.ExportEncryptedSaveData(LongKey);
+            economy.Earn("coin", 4000);
+            Require(inner.ImportEncryptedSaveData(LongKey, payload), "the import must succeed");
+            long durable = files.Open().GetLong(LongKey, -1);
+            Require(durable == 1007 && economy.GetBalance("coin") == 1007,
+                $"an Earn between the import and its notification must land on the imported balance: durable={durable}, ram={economy.GetBalance("coin")}; expected 1007/1007.");
+        }
+
+#if UNITY_EDITOR
+        [Test]
+#endif
+        public void Import_SetBalanceBeforeTheNotification_KeepsTheImportedReceipts()
+        {
+            using var files = new Files();
+            var inner = files.Open();
+            EconomyService economy = null;
+            inner.KeyImported += _ => economy.SetBalance("coin", 40);
+            economy = files.Economy(inner);
+            Require(economy.EarnOnce("coin", 100, "r1"), "fixture earning must apply");
+            string payload = inner.ExportEncryptedSaveData(WalletKey);
+            Require(economy.EarnOnce("coin", 50, "r2"), "fixture earning must apply");
+            Require(inner.ImportEncryptedSaveData(WalletKey, payload), "the import must succeed");
+            Require(economy.GetBalance("coin") == 40 && !economy.EarnOnce("coin", 1, "r1") && economy.EarnOnce("coin", 1, "r2"),
+                "a SetBalance between the import and its notification must apply on the imported wallet: its receipts replace the old ones (r1 known, r2 not).");
+        }
+
+#if UNITY_EDITOR
+        [Test]
+#endif
+        public void Import_EarnBigOnceBeforeTheNotification_LandsOnTheImportedBalance()
+        {
+            using var files = new Files();
+            var inner = files.Open();
+            EconomyService economy = null;
+            bool gapApplied = false;
+            inner.KeyImported += _ => gapApplied = economy.EarnBigOnce("coin", new BigDouble(7), "r2");
+            economy = files.Economy(inner);
+            Require(economy.EarnBigOnce("coin", new BigDouble(100), "r1"), "fixture earning must apply");
+            string payload = inner.ExportEncryptedSaveData(WalletKey);
+            economy.EarnBig("coin", new BigDouble(50));
+            Require(inner.ImportEncryptedSaveData(WalletKey, payload), "the import must succeed");
+            BigDouble durable = files.Economy(files.Open()).GetBigBalance("coin");
+            Require(gapApplied && durable == new BigDouble(107) && economy.GetBigBalance("coin") == new BigDouble(107)
+                && !economy.EarnBigOnce("coin", new BigDouble(7), "r2") && !economy.EarnBigOnce("coin", new BigDouble(100), "r1"),
+                $"an EarnBigOnce between the import and its notification must land on the imported balance: applied={gapApplied}, durable={durable}, ram={economy.GetBigBalance("coin")}; expected true/107/107 with both receipts kept.");
+        }
+
         private static string Probe(EconomyService economy)
         {
             string Run(Func<object> action)
@@ -837,6 +969,37 @@ namespace Nexus.Editor.Tests
             public bool HasKey(string key) => _values.ContainsKey(key);
             public void DeleteKey(string key) => _values.TryRemove(key, out _);
             public void Save() { }
+        }
+
+        // A game's decorator around the encrypted store: forwards everything, the import members included.
+        private sealed class Wrapped : IPlayerPrefsService
+        {
+            private readonly EncryptedStorageService _inner;
+            public Action BeforeSetLong;
+            public Wrapped(EncryptedStorageService inner) { _inner = inner; }
+            public int GetInt(string key, int defaultValue = 0) => _inner.GetInt(key, defaultValue);
+            public void SetInt(string key, int value) => _inner.SetInt(key, value);
+            public bool GetBool(string key, bool defaultValue = false) => _inner.GetBool(key, defaultValue);
+            public void SetBool(string key, bool value) => _inner.SetBool(key, value);
+            public string GetString(string key, string defaultValue = "") => _inner.GetString(key, defaultValue);
+            public void SetString(string key, string value) => _inner.SetString(key, value);
+            public float GetFloat(string key, float defaultValue = 0) => _inner.GetFloat(key, defaultValue);
+            public void SetFloat(string key, float value) => _inner.SetFloat(key, value);
+            public long GetLong(string key, long defaultValue = 0) => _inner.GetLong(key, defaultValue);
+            public void SetLong(string key, long value) { BeforeSetLong?.Invoke(); _inner.SetLong(key, value); }
+            public BigDouble GetBigDouble(string key, BigDouble defaultValue = default) => _inner.GetBigDouble(key, defaultValue);
+            public void SetBigDouble(string key, BigDouble value) => _inner.SetBigDouble(key, value);
+            public StorageReadStatus TryGetString(string key, out string value) => ((IPlayerPrefsService)_inner).TryGetString(key, out value);
+            public bool HasKey(string key) => _inner.HasKey(key);
+            public void DeleteKey(string key) => _inner.DeleteKey(key);
+            public void Save() => _inner.Save();
+            public bool TrySave() => _inner.TrySave();
+            public bool TrySaveKeys(IReadOnlyCollection<string> keys) => _inner.TrySaveKeys(keys);
+            public bool CanConfirmKeys => ((IPlayerPrefsService)_inner).CanConfirmKeys;
+            public bool CanConfirmSaves => ((IPlayerPrefsService)_inner).CanConfirmSaves;
+            public event Action<string> KeyImported { add { _inner.KeyImported += value; } remove { _inner.KeyImported -= value; } }
+            public string[] TakeUnannouncedImportedKeys() => _inner.TakeUnannouncedImportedKeys();
+            public IDisposable HoldImports() => _inner.HoldImports();
         }
 
         private sealed class Files : IDisposable

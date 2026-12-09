@@ -35,6 +35,12 @@ namespace NexusBench
             Check(nameof(tests.Import_FlushBeforeTheNotification_DoesNotWriteTheOldBalanceOverTheImport), tests.Import_FlushBeforeTheNotification_DoesNotWriteTheOldBalanceOverTheImport);
             Check(nameof(tests.Import_AfterAnUndecodableImport_StillReachesAnEarlierSubscriber), tests.Import_AfterAnUndecodableImport_StillReachesAnEarlierSubscriber);
             Check(nameof(tests.Import_EarnOnceBeforeTheNotification_LandsOnTheImportedBalance), tests.Import_EarnOnceBeforeTheNotification_LandsOnTheImportedBalance);
+            Check(nameof(tests.Import_FlushThatAlreadyReadTheOldBalance_DoesNotWriteItOverTheImport), tests.Import_FlushThatAlreadyReadTheOldBalance_DoesNotWriteItOverTheImport);
+            Check(nameof(tests.Import_FlushBeforeTheNotification_ThroughAForwardingDecorator_DoesNotWriteTheOldBalanceOverTheImport), tests.Import_FlushBeforeTheNotification_ThroughAForwardingDecorator_DoesNotWriteTheOldBalanceOverTheImport);
+            Check(nameof(tests.Import_SpendBeforeTheNotification_IsJudgedAgainstTheImportedBalance), tests.Import_SpendBeforeTheNotification_IsJudgedAgainstTheImportedBalance);
+            Check(nameof(tests.Import_EarnBeforeTheNotification_LandsOnTheImportedBalance), tests.Import_EarnBeforeTheNotification_LandsOnTheImportedBalance);
+            Check(nameof(tests.Import_SetBalanceBeforeTheNotification_KeepsTheImportedReceipts), tests.Import_SetBalanceBeforeTheNotification_KeepsTheImportedReceipts);
+            Check(nameof(tests.Import_EarnBigOnceBeforeTheNotification_LandsOnTheImportedBalance), tests.Import_EarnBigOnceBeforeTheNotification_LandsOnTheImportedBalance);
             return failures;
 
             void Check(string name, Action test)

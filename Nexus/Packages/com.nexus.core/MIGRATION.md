@@ -71,8 +71,11 @@ after restoring the files, before retrying. The valid payload must belong to
 that key and storage seed. A successful import also reaches a currency the live economy has already loaded: the store raises
 `IPlayerPrefsService.KeyImported` (a custom store needs no member), and the economy re-reads that currency in place, replacing its
 balance and receipts, so its observable subscribers stay attached; an unsaved change of that currency is discarded with a warning,
-and a pending throttled flush no longer writes the old balance over the import. An imported wallet the economy cannot decode
-drops the loaded currency, so it refuses every touch as a fresh service would until a valid import (its old observables go quiet). Do not rewrite the corruption just to clear the
+and a pending throttled flush no longer writes the old balance over the import. Every balance change and the wallet write take a
+not-yet-announced import first, so none lands on the old balance in the gap before the notification. A game's own decorator around
+`EncryptedStorageService` forwards `KeyImported`, `HoldImports` and `TakeUnannouncedImportedKeys`, or the economy does not see its
+imports. An imported wallet the economy cannot decode drops the loaded currency, so it refuses every touch as a fresh service would
+until a valid import; its observables are kept, and an earlier subscriber hears the next valid import. Do not rewrite the corruption just to clear the
 unreadable state. Normal absent currencies still start at zero, and existing
 healthy cached balances remain usable; this is not a continuous disk-health
 monitor or a transaction across currencies.

@@ -262,6 +262,7 @@ namespace Nexus.Core.Services
             PrefetchSaved(currencyId);
             lock (_balanceLock)
             {
+                ApplyUnannouncedImportsLocked(Store);
                 refusal = RefusalLocked(currencyId);
                 if (refusal != EconomyRefusal.None) return false;
                 var prop = LazyLoadBalance(currencyId);
@@ -312,6 +313,7 @@ namespace Nexus.Core.Services
                 ended = _disposed || _disposing;
                 if (!ended && !string.IsNullOrEmpty(currencyId))
                 {
+                    ApplyUnannouncedImportsLocked(Store);
                     AddBalanceLocked(currencyId, amount);
                 }
             }
@@ -337,6 +339,7 @@ namespace Nexus.Core.Services
                 if (!ended && !string.IsNullOrEmpty(currencyId))
                 {
                     RequireMutationAllowedLocked();
+                    ApplyUnannouncedImportsLocked(Store);
                     var prop = LazyLoadBalance(currencyId);
                     if (_bigBalances.TryGetValue(currencyId, out var big)) big.SetByService(new BigDouble(amount));
                     else prop.SetByService(amount);
@@ -427,8 +430,13 @@ namespace Nexus.Core.Services
             // Detach the notices in the same lock as the staging write: exactly the receipts in the written payload.
             List<PendingEarnNotice> due = null;
             lock (_balanceLock)
+            using (store.HoldImports())
             {
                 if (_disposed || _disposing) throw new ObjectDisposedException(nameof(EconomyService));
+                ApplyUnannouncedImportsLocked(store);
+                // An import that cannot be decoded dropped the wallet and with it this earn: refuse as a first touch does.
+                if (!_receiptIds.ContainsKey(currencyId))
+                    throw new IOException("[Economy] The wallet of '" + currencyId + "' was replaced by an import that cannot be decoded; the earn was not kept.");
                 WriteReceiptBalanceLocked(currencyId, store, _receiptIds[currencyId]);
                 if (_pendingEarnNotices.TryGetValue(currencyId, out due)) _pendingEarnNotices.Remove(currencyId);
             }
@@ -696,6 +704,7 @@ namespace Nexus.Core.Services
             PrefetchSaved(currencyId);
             lock (_balanceLock)
             {
+                ApplyUnannouncedImportsLocked(Store);
                 refusal = RefusalLocked(currencyId);
                 if (refusal != EconomyRefusal.None) return false;
                 var prop = LazyLoadBigBalance(currencyId);
@@ -726,6 +735,7 @@ namespace Nexus.Core.Services
                 if (!ended && !string.IsNullOrEmpty(currencyId))
                 {
                     RequireMutationAllowedLocked();
+                    ApplyUnannouncedImportsLocked(Store);
                     var prop = LazyLoadBigBalance(currencyId);
                     prop.SetByService(Normalize(prop.Value + amount));
                 }
@@ -750,6 +760,7 @@ namespace Nexus.Core.Services
                 if (!ended && !string.IsNullOrEmpty(currencyId))
                 {
                     RequireMutationAllowedLocked();
+                    ApplyUnannouncedImportsLocked(Store);
                     LazyLoadBigBalance(currencyId).SetByService(amount);
                 }
             }
@@ -896,6 +907,7 @@ namespace Nexus.Core.Services
             if (store == null) return;
             var keys = new List<string>();
             lock (_balanceLock)
+            using (store.HoldImports()) // no import commits between the drain and the writes below (#505)
             {
                 if (_disposed) return;
                 RequireMutationAllowedLocked();
@@ -1055,11 +1067,13 @@ namespace Nexus.Core.Services
         }
 
         // A flush that runs between an import's commit and its notification would write the old RAM balance over the import, and the
-        // notification would then read that same value and see no change (#505): the flush takes such imports in first. Under _balanceLock.
+        // notification would then read that same value and see no change (#505): the flush takes such imports in first. Every path
+        // that changes or judges a balance does the same (one rule), and a path that writes the store holds imports off while it
+        // does (HoldImports), so an import cannot commit between the drain and the write. Under _balanceLock.
         private void ApplyUnannouncedImportsLocked(IPlayerPrefsService store)
         {
-            if (!(store is EncryptedStorageService encrypted)) return;
-            foreach (string key in encrypted.UnannouncedImportedKeys())
+            if (store == null) return;
+            foreach (string key in store.TakeUnannouncedImportedKeys())
             {
                 string currencyId = ImportedCurrency(key);
                 if (currencyId == null) continue;
