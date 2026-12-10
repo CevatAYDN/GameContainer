@@ -679,6 +679,7 @@ namespace NexusBench
                 if (json) EmitJson();
                 return rc == 0 ? 0 : 1;
             }
+            if (cmdArgs.Count > 0 && cmdArgs[0] == "--receipt-cost") return ReceiptCostProbe.Run();
             if (cmdArgs.Count > 0 && cmdArgs[0] == "--consumer-persistence")
             {
                 int rc = ConsumerPersistenceSuite.Run();

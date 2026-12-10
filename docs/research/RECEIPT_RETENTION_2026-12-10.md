@@ -63,8 +63,25 @@ That table predates two changes:
 
 What remains is the currency's own writes. In both games that currency is the main one, so every ordinary earn or spend
 of `Money` or `Coin` builds the whole wallet string (33 B per receipt), and `EncryptedStorageService` encrypts it whole
-at the next save. At 10 rewarded ads a day, a player holds about 3,650 receipts after a year: a wallet string of about
-120 KB per main-currency write. The encryption cost at that size has not been measured on a phone.
+at the next save. At 10 rewarded ads a day, a player holds about 3,650 receipts after a year.
+
+Measured again on 2026-12-10 on `82690b02`, with the same setup as the table above (host: .NET 10.0.16, 24 cores, real
+`EncryptedStorageService`, no save throttler so each write saves, median of 25): `dotnet run --project
+tools/nexus-benchmark -c Release -- --receipt-cost`. Output: `Nexus/artifacts/cycle-20261210/receipt-cost-host.txt`,
+printed in the machine's Turkish number format before the probe was made culture-invariant.
+
+| receipts | wallet chars | Earn + save, ms | Earn alloc, KB | EarnOnce + save, ms | EarnOnce alloc, KB |
+|---|---|---|---|---|---|
+| 0 | 316 | 4.93 | 1 | 10.44 | 3 |
+| 1,000 | 49,652 | 7.49 | 146 | 7.89 | 540 |
+| 3,650 | 180,384 | 7.79 | 529 | 8.49 | 2,015 |
+| 5,000 | 246,984 | 7.58 | 724 | 9.53 | 2,563 |
+| 20,000 | 986,984 | 9.59 | 2,892 | 11.66 | 10,241 |
+
+An ordinary earn now allocates about half of what it did on 2026-11-24 (146 KB against 310 KB at 1,000 receipts), and
+its time is about the fixed save cost. An `EarnOnce` still allocates about 0.55 KB per receipt, because a new id
+changes the set and the cached part is built again; it runs once per rewarded ad. The 0-receipt `EarnOnce` time
+includes the first write of the wallet key. The phone has not been measured.
 
 ## Options
 
@@ -82,8 +99,8 @@ bounded set.
 ## Recommendation and the owner's question
 
 D is done (`837bc9e1`), and with it everything that is money-safe. A smaller wallet needs a bound on the set (A, B
-or C), and each of those can pay twice. The next fact to collect is what a 3,650-receipt wallet costs per save on a
-phone, encryption included. Reopen C, the window per source, only if that cost is too high.
+or C), and each of those can pay twice. On the host a year of receipts costs an ordinary earn about 3 ms and 0.5 MB over an empty wallet; the next fact to
+collect is the same row on a phone. Reopen C, the window per source, only if that cost is too high.
 
 **Question for the owner:** should #450 close with the cost after D measured on the phone, with a bound (C) opened as a
 new issue only if that measurement shows it is needed?

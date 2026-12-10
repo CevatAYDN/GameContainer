@@ -26,7 +26,10 @@ Android with Unity's EDM), PlayMode 48 / 48 (Android), iOS `-ObjC` 11 / 11; AdMo
 48 / 48; Firebase 14.2.0 137 / 137 (Standalone and iOS); Google Play 20 / 20; Unity IAP 5.6.2 16 / 16 and 22 / 22.
 
 Not run here: nothing for iOS on a Mac (#434, #435, #436, #443, #457, #459, #463 stay open; #434's Firebase iOS-target
-test 157 / 157 on Firebase 14.1.0 (`proofs-20261210/firebase-ios.xml`) and #435's test 11 / 11 run on Windows); the interactive two-EDM prompt (#519); games re-pin (gate 11).
+test 157 / 157 on Firebase 14.1.0 (`proofs-20261210/firebase-ios.xml`) and #435's test 11 / 11 run on Windows); games re-pin (gate 11).
+
+After it, on `f65c0f98` (#519, Prepare Android adds Unity's EDM): `com.nexus.ads.editor.tests` red 187 / 185 / 1, green
+187 / 186 / 0 with one inconclusive (`A05`, isolated project) (`Nexus/artifacts/edm-519/`); full EditMode was not rerun on it.
 
 ## Layer audit and store policy cycle on `2a39d458` — 2026-12-09/10
 

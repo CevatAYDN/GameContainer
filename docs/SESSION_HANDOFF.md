@@ -5,8 +5,9 @@
 #429 moved the editor to 6000.6.12f1 and every dependency to its newest stable; with #517, #450 (unchanged receipt
 wallets are not rewritten), #435's test, #518 (store requirements) and #520 it is pushed to `origin/main` (`3472cdea`)
 and every gate but 11 ran on it (`RELEASE_GATES.md`, top). Closed: #429, #517, #518, #520. Open:
-- #519: the owner chose (2026-12-10) that Prepare Android adds Unity's EDM instead of Google's; in work.
-- #450: the receipt list stays unbounded; a dated design note with the stores' redelivery facts goes to the owner.
+- #519: closed; Prepare Android adds Unity's EDM instead of Google's (`f65c0f98`).
+- #450: the receipt list stays unbounded; `docs/research/RECEIPT_RETENTION_2026-12-10.md` holds the stores' redelivery facts, the
+  host cost (`--receipt-cost`) and the owner's question; a phone measurement is next.
 - #428: the owner's own Capture Mode check.
 - #434, #435, #436, #443, #457, #459, #463: need a Mac or an iPhone.
 
