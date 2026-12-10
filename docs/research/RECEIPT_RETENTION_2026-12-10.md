@@ -54,12 +54,17 @@ median of 25; the table is on #450):
 | 5,000 | 246,688 | 7.94 | 1,417 |
 | 20,000 | 986,688 | 11.44 | 5,663 |
 
-Since `d8a0a90c` (2026-12-10), a flush of another currency no longer rewrites an unchanged receipt wallet. The harness
-measures 264 B per flush at 100 and at 2,000 receipts, against 3,440 B and 66,912 B before. What remains is the
-currency's own writes. In both games that currency is the main one, so every ordinary earn or spend of `Money` or
-`Coin` still encodes every receipt: about 0.28 KB and 0.27 µs of allocation and time per receipt per write. At
-10 rewarded ads a day, a player holds about 3,650 receipts after a year, which is about 1 MB allocated per main-currency
-write.
+That table predates two changes:
+- Since `837bc9e1` (2026-12-09), the encoded receipt part is cached per currency (option D below). A write of the
+  currency encodes only the balance header and joins it to the cached part. The harness measures 3,392 B at 100
+  receipts and 66,864 B at 2,000 (`EconomyReceiptTests`). The remaining 33 B per receipt is the wallet string itself,
+  which the store API takes as one string.
+- Since `d8a0a90c` (2026-12-10), a flush of another currency skips an unchanged receipt wallet: 264 B at both counts.
+
+What remains is the currency's own writes. In both games that currency is the main one, so every ordinary earn or spend
+of `Money` or `Coin` builds the whole wallet string (33 B per receipt), and `EncryptedStorageService` encrypts it whole
+at the next save. At 10 rewarded ads a day, a player holds about 3,650 receipts after a year: a wallet string of about
+120 KB per main-currency write. The encryption cost at that size has not been measured on a phone.
 
 ## Options
 
@@ -68,7 +73,7 @@ write.
 | A. Count cap: drop the oldest id beyond N | A one-time grant whose id was dropped. An ad reward paid but not yet acknowledged when its id is dropped. Any id in a restored old save. | Breaks the README's lifetime promise; games must be told. |
 | B. Age window: drop ids older than D days | Ad ids carry their UTC day, so their age is known. Other ids carry no date and would need a stored time. A one-time grant older than D. A restored save older than D. A device clock set forward drops early. | The same promise change; a stored time per id for non-ad ids. |
 | C. Window per source: ids tagged by source, with a window per tag and untagged ids kept forever | Only a restored old save, within each tag's window. | A new `EarnOnce` overload or id prefix, and a wallet format version. |
-| D. Encoded-segment cache: keep the encoded receipt bytes and append new ids | Nothing; no id is dropped. | Removes the re-encoding of the set (most of the allocation). The disk write and the encryption still grow with the set. |
+| D. Encoded-segment cache: keep the encoded receipt part and encode only the header | Nothing; no id is dropped. | Done in `837bc9e1`: it removed the re-encoding (79 B to 33 B per receipt). The wallet string, the disk write and the encryption still grow with the set. |
 | E. Receipts in their own key | Balance and receipts no longer commit together (#350). A crash between the two writes pays twice or loses the payment. | Rejected by #350's contract. |
 
 Only D keeps today's guarantee. A, B and C each trade a small double-payment risk, mostly in the restore case, for a
@@ -76,8 +81,11 @@ bounded set.
 
 ## Recommendation and the owner's question
 
-Do D first. It is money-safe and it removes the allocation that grows. Then measure what a year of receipts still costs
-in the write and the encryption on a phone, and reopen A, B or C only if that number is too high.
+D is done (`837bc9e1`), and with it everything that is money-safe. A smaller wallet needs a bound on the set (A, B
+or C), and each of those can pay twice. The next fact to collect is what a 3,650-receipt wallet costs per save on a
+phone, encryption included. Reopen C, the window per source, only if that cost is too high.
 
-**Question for the owner:** should D (the segment cache, no id dropped) be built now, with a bound on the set (C, a
-window per source) deferred until the phone measurement after D shows it is needed?
+**Question for the owner:** should #450 close with the cost after D measured on the phone, with a bound (C) opened as a
+new issue only if that measurement shows it is needed?
+
+The owner's answer of 2026-12-10, "build D", was given before this correction; D was already in place.
