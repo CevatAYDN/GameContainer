@@ -80,8 +80,9 @@ printed in the machine's Turkish number format before the probe was made culture
 
 An ordinary earn now allocates about half of what it did on 2026-11-24 (146 KB against 310 KB at 1,000 receipts), and
 its time is about the fixed save cost. An `EarnOnce` still allocates about 0.55 KB per receipt, because a new id
-changes the set and the cached part is built again; it runs once per rewarded ad. The 0-receipt `EarnOnce` time
-includes the first write of the wallet key.
+changes the set and the cached part is built again; it runs once per rewarded ad. The 0-receipt `EarnOnce` time on
+the host (10.44 ms) is an outlier of that run: the warm-up call had already written the wallet key, and the phone shows
+no such gap (0.52 ms).
 
 The same probe on the phone (POCO X6 Pro 2311DRK48G, Android 16, IL2CPP development build with High stripping on
 Unity 6000.6.12f1, `NexusVerify.NexusVerifyBuild.BuildAndroidIL2CPPDevelopmentStripped`, then
