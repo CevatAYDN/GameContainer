@@ -81,7 +81,25 @@ printed in the machine's Turkish number format before the probe was made culture
 An ordinary earn now allocates about half of what it did on 2026-11-24 (146 KB against 310 KB at 1,000 receipts), and
 its time is about the fixed save cost. An `EarnOnce` still allocates about 0.55 KB per receipt, because a new id
 changes the set and the cached part is built again; it runs once per rewarded ad. The 0-receipt `EarnOnce` time
-includes the first write of the wallet key. The phone has not been measured.
+includes the first write of the wallet key.
+
+The same probe on the phone (POCO X6 Pro 2311DRK48G, Android 16, IL2CPP development build with High stripping on
+Unity 6000.6.12f1, `NexusVerify.NexusVerifyBuild.BuildAndroidIL2CPPDevelopmentStripped`, then
+`adb shell am start -W -n com.UnityTechnologies.com.unity.template.urpblank/com.unity3d.player.UnityPlayerGameActivity
+--es nexusProbe receiptcost` and `adb logcat -d -s Unity`; `Assets/Scripts/Verify/ReceiptCostProbe.cs`; output in
+`Nexus/artifacts/receipt-cost-20261210/receipt-cost-phone.txt`, APK SHA-256 `fedad08b…3b3d`). The allocation columns
+read 0 there, because the thread's allocation counter does not move on IL2CPP, so only the time is a phone result:
+
+| receipts | wallet chars | Earn + save, ms | EarnOnce + save, ms |
+|---|---|---|---|
+| 0 | 316 | 0.51 | 0.52 |
+| 1,000 | 49,652 | 1.84 | 2.51 |
+| 3,650 | 180,384 | 5.26 | 9.26 |
+| 5,000 | 246,984 | 7.00 | 12.27 |
+| 20,000 | 986,984 | 30.91 | 43.51 |
+
+The time grows with the set, about 1.5 ms per 1,000 receipts. It is paid when the currency's wallet is saved; a game whose
+economy saves through a save throttler pays it per save, not per earn.
 
 ## Options
 
@@ -96,13 +114,11 @@ includes the first write of the wallet key. The phone has not been measured.
 Only D keeps today's guarantee. A, B and C each trade a small double-payment risk, mostly in the restore case, for a
 bounded set.
 
-## Recommendation and the owner's question
+## Decision
 
-D is done (`837bc9e1`), and with it everything that is money-safe. A smaller wallet needs a bound on the set (A, B
-or C), and each of those can pay twice. On the host a year of receipts costs an ordinary earn about 3 ms and 0.5 MB over an empty wallet; the next fact to
-collect is the same row on a phone. Reopen C, the window per source, only if that cost is too high.
-
-**Question for the owner:** should #450 close with the cost after D measured on the phone, with a bound (C) opened as a
-new issue only if that measurement shows it is needed?
-
-The owner's answer of 2026-12-10, "build D", was given before this correction; D was already in place.
+D is done (`837bc9e1`), and with it everything that is money-safe. A smaller wallet needs a bound on the set (A, B or
+C), and each of those can pay twice. The owner asked on 2026-12-10 to measure on the phone and close #450 (their
+earlier "build D" was answered before this note learned D had shipped). On the phone, a year of receipts at 10 rewarded
+ads a day (3,650) costs 5.3 ms per save of that currency, a third of a 60 fps frame. 20,000 receipts, about five and a
+half years at that rate, cost 31 ms, a visible hitch on the frame that saves. #450 closes with the set unbounded. A game
+that expects more receipts than that should open a new issue for C, the window per source.

@@ -6,8 +6,8 @@
 wallets are not rewritten), #435's test, #518 (store requirements) and #520 it is pushed to `origin/main` (`3472cdea`)
 and every gate but 11 ran on it (`RELEASE_GATES.md`, top). Closed: #429, #517, #518, #520. Open:
 - #519: closed; Prepare Android adds Unity's EDM instead of Google's (`f65c0f98`).
-- #450: the receipt list stays unbounded; `docs/research/RECEIPT_RETENTION_2026-12-10.md` holds the stores' redelivery facts, the
-  host cost (`--receipt-cost`) and the owner's question; a phone measurement is next.
+- #450: closed; the receipt list stays unbounded. `docs/research/RECEIPT_RETENTION_2026-12-10.md` holds the stores' redelivery
+  facts and the cost: 5.3 ms per save at 3,650 receipts on 2311DRK48G, 31 ms at 20,000.
 - #428: the owner's own Capture Mode check.
 - #434, #435, #436, #443, #457, #459, #463: need a Mac or an iPhone.
 
