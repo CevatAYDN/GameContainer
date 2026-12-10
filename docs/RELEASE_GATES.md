@@ -19,14 +19,14 @@ below). The lider's review returned ONAY on `27f5e990..8b9e4c7e`. .NET SDK 10.0.
 | 9 Player builds | on `2b8c5596`: Windows Mono 78 s, Windows IL2CPP 185 s, Android release 399 s, Android High development 267 s, each exit 0 with 0 `error CS` and 0 `warning CS` (`cycle-20261210/Build*.log`); release 38,693,039 bytes, SHA-256 `8173D1DA…E497`; High 44,820,526 bytes, SHA-256 `73325EFE…1995`; frozen copies in `cycle-20261210/frozen/` |
 | 10 Comparison | reflection and generated, host, Mono player and 2311DRK48G, each exit 0 (`comparison-20261210-reflection/`, `comparison-20261210-generated/`); numbers in the core's `docs/PERFORMANCE_COMPARISON.md` |
 | 12 Device | POCO X6 Pro 2311DRK48G, Android 16, the frozen release APK: 16 KB alignment (zipalign, six ARM64 libraries at 16384), cold start, soak 300 s with PSS +2.6%, same PID through background/resume, new PID after kill/restart, 1018 own log lines with 0 fatal, ANR or Unity exception (`cycle-20261210-device/`). Persistence probe on the frozen High APK: **12 / 12 phases, 334 CHECK events, 12 PIDs**, 277 adb records (`cycle-20261210-persistence-3/`); a first run lost one CHECK line of a 68-line burst to logcat (index 22 absent, index 23 logged, `cycle-20261210-persistence/`) and left the app running, which the second run refused |
-| 13 Dependencies | offline 30 rows, 0 problems |
+| 13 Dependencies | offline 30 rows, 0 problems; `--newest` on 2026-12-10 after the moves: every row's proven version is its newest (`cycle-20261210/check-versions-newest.txt`) |
 
 Proof projects on 6000.6.12f1 (`Nexus/artifacts/sdk-20261210/`): LevelPlay 9.7.1 EditMode 250 / 249 / 0 / 1 (Standalone and
 Android with Unity's EDM), PlayMode 48 / 48 (Android), iOS `-ObjC` 11 / 11; AdMob 11.7.0 with EDM 2.2.0 195 / 194 / 0 / 1 and
 48 / 48; Firebase 14.2.0 137 / 137 (Standalone and iOS); Google Play 20 / 20; Unity IAP 5.6.2 16 / 16 and 22 / 22.
 
 Not run here: nothing for iOS on a Mac (#434, #435, #436, #443, #457, #459, #463 stay open; #434's Firebase iOS-target
-test 157 / 157 and #435's test 11 / 11 run on Windows); the interactive two-EDM prompt (#519); games re-pin (gate 11).
+test 157 / 157 on Firebase 14.1.0 (`proofs-20261210/firebase-ios.xml`) and #435's test 11 / 11 run on Windows); the interactive two-EDM prompt (#519); games re-pin (gate 11).
 
 ## Layer audit and store policy cycle on `2a39d458` — 2026-12-09/10
 

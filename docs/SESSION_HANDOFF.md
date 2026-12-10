@@ -1,6 +1,18 @@
 # Session handoff
 
-## Current continuation — 2026-11-24 (audit fixes)
+## Current continuation — 2026-12-10 (Unity 6000.6.12f1 cycle)
+
+#429 moved the editor to 6000.6.12f1 and every dependency to its newest stable; with #517, #450 (unchanged receipt
+wallets are not rewritten), #435's test, #518 (store requirements) and #520 it is pushed to `origin/main` (`3472cdea`)
+and every gate but 11 ran on it (`RELEASE_GATES.md`, top). Closed: #429, #517, #518, #520. Open:
+- #519: the owner chose (2026-12-10) that Prepare Android adds Unity's EDM instead of Google's; in work.
+- #450: the receipt list stays unbounded; a dated design note with the stores' redelivery facts goes to the owner.
+- #428: the owner's own Capture Mode check.
+- #434, #435, #436, #443, #457, #459, #463: need a Mac or an iPhone.
+
+Games re-pin to the pushed SHA in their own issues, with the editor patch and a binder regeneration.
+
+## Earlier continuation — 2026-11-24 (audit fixes)
 
 An external audit was checked against the code; its verified defects became #447-#457. #447, #448, #449 and #451-#456
 are fixed, reviewed twice and pushed (`9762a194..b812b1f4`, gates in `RELEASE_GATES.md`, top); all of them are closed. The refuted audit claims
