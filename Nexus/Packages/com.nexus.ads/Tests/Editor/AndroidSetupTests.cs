@@ -85,7 +85,7 @@ namespace Nexus.Ads.Tests
             var step = AndroidSetup.Plan(_settings, AdsValidator.Tab.Test, stubbed, _catalog).First(s => s.id == "resolver");
             Assert.AreEqual(SetupStatus.Pending, step.status);
             StringAssert.Contains(AndroidSetup.UnityEdmPackage, step.how);
-            Assert.AreEqual(AndroidSetup.UnityEdmPackage, AndroidSetup.ResolverPackage(stubbed), "the embedded stub would shadow Google's package from OpenUPM");
+            Assert.AreEqual(AndroidSetup.UnityEdmPackage, AndroidSetup.ResolverPackage(stubbed), "a disabled stub is no resolver; Prepare adds Unity's (#519)");
         }
 
         // issue #519: LevelPlay 9.7 and Google Mobile Ads 11.6+ install Unity's EDM themselves; Prepare adding Google's from OpenUPM left two resolvers

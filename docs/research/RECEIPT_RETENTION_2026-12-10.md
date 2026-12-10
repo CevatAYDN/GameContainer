@@ -16,7 +16,7 @@ The package runtime never calls `EarnOnce`; games do. As of 2026-12-10:
 | Caller | Currency | Receipt id | Where it can come back from |
 |---|---|---|---|
 | ChipCrisis `RewardDelivery.cs:232` | `Money`, the main currency | the ads family's reward receipt | the pending reward row, until the game acknowledges it |
-| Formatron `TripleReward.cs:366` | `Armory.Coin`, the main currency | the ads family's reward receipt | the same |
+| Formatron `TripleReward.cs:366`, `:428` | `Armory.Coin`, the main currency | the ads family's reward receipt | the same |
 | a game's one-time grant (the README's tutorial example) | any | the game's own constant | the game calls it again whenever its code runs |
 
 The ads family makes the reward id itself: `AdController.cs:445` builds `UtcDay-sequence-guid8` (for example
@@ -39,7 +39,7 @@ Read on official pages on 2026-12-10. "Not stated" means the page is silent.
 | LevelPlay server-to-server rewards | 20 retries in the 24 hours after the original callback, then one a day for 7 days ([S2S callback](https://docs.unity.com/en-us/grow/levelplay/platform/settings/server-to-server-callback)). | `EVENT_ID`, unique per completed event. Nexus does not use S2S; its rewards are client-side. |
 | AdMob rewarded SSV | Up to five retries, one second apart ([SSV](https://developers.google.com/admob/android/ssv)). | `transaction_id`, unique per reward grant. Nexus does not use SSV. |
 
-In every source, the window ends when the game confirms or acknowledges the delivery, or after a few days at most. The
+In every source, the window ends when the game confirms or acknowledges the delivery; Play refunds an unacknowledged purchase after three days, and LevelPlay's S2S retries stop after 8 days. Apple and Unity IAP state no upper bound. The
 exception is the restore of an old copy, which has no window at all.
 
 ## What it costs
