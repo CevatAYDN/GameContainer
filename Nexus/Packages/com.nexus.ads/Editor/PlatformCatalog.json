@@ -148,7 +148,7 @@
         "adIdPermission": "com.google.android.gms.permission.AD_ID declared by GMA SDK 20.4.0+",
         "providerPackage": "com.nexus.ads.admob",
         "resolver": "bundledWithSdk",
-        "resolverNote": "com.google.ads.mobile 11.6.0 depends on com.unity.external-dependency-manager 2.1.0; its build pre-processor resolves the Android libraries"
+        "resolverNote": "com.google.ads.mobile 11.6.0+ depends on com.unity.external-dependency-manager (2.1.1 with 11.7.0); its build pre-processor resolves the Android libraries"
       },
       "testData": {
         "published": true,

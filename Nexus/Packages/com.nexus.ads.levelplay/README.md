@@ -20,10 +20,10 @@ release build never runs it). Plan and phases:
    the selected mediation from this asset; without it `PrepareCli` exits 2 (`no settings asset`).
 3. **Nexus > Ads > Setup > Prepare Android**, twice. The first press adds the Ads Mediation package
    (`com.unity.services.levelplay`, which holds only the C# side) from the Unity registry, this package
-   at the commit of `com.nexus.ads` and the dependency resolver (`com.google.external-dependency-manager`
-   from OpenUPM; `com.unity.external-dependency-manager` from the Unity registry when the project holds a
-   disabled `com.google.external-dependency-manager` stub, as Firebase setups do, issue #61) in one Package
-   Manager request; the editor reloads (`PrepareCli` exits 3: run it
+   at the commit of `com.nexus.ads` and the dependency resolver (`com.unity.external-dependency-manager`
+   from the Unity registry, the one LevelPlay 9.7 installs itself; issue #519) in one Package Manager
+   request, unless the project already has a resolver (Google's, which Firebase and the Google Play plugins
+   bring, counts; a disabled stub does not, issue #61); the editor reloads (`PrepareCli` exits 3: run it
    again). The second press does the rest of the Android setup; the validator (`android.nativesdk`,
    `android.gradle`, `android.adapter`) stops an Android build that misses a required step:
    - the versions file first: the press writes LevelPlay's current `LevelPlayVersions.json` from its

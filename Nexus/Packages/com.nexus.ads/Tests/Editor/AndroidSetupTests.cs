@@ -86,7 +86,20 @@ namespace Nexus.Ads.Tests
             Assert.AreEqual(SetupStatus.Pending, step.status);
             StringAssert.Contains(AndroidSetup.UnityEdmPackage, step.how);
             Assert.AreEqual(AndroidSetup.UnityEdmPackage, AndroidSetup.ResolverPackage(stubbed), "the embedded stub would shadow Google's package from OpenUPM");
-            Assert.AreEqual(AndroidSetup.GoogleEdmPackage, AndroidSetup.ResolverPackage(new FakeProbe { Edm = false }));
+        }
+
+        // issue #519: LevelPlay 9.7 and Google Mobile Ads 11.6+ install Unity's EDM themselves; Prepare adding Google's from OpenUPM left two resolvers
+        [Test]
+        public void LevelPlay_PrepareAndroid_AddsUnitysResolverFromTheUnityRegistry_WhenNoResolverIsInstalled()
+        {
+            _settings.SelectedMediation = AdProviderKind.LevelPlay;
+            var probe = new FakeProbe().Installed(AdProviderKind.LevelPlay);
+            probe.Edm = false;
+            var step = AndroidSetup.Plan(_settings, AdsValidator.Tab.Test, probe, _catalog).First(s => s.id == "resolver");
+            Assert.AreEqual(SetupStatus.Pending, step.status);
+            StringAssert.Contains(AndroidSetup.UnityEdmPackage + " from the Unity registry", step.how);
+            StringAssert.DoesNotContain("OpenUPM", step.how);
+            Assert.AreEqual(AndroidSetup.UnityEdmPackage, AndroidSetup.ResolverPackage(probe));
         }
 
         [Test]

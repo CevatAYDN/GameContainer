@@ -43,8 +43,8 @@ namespace Nexus.Ads.Editor
         public const string UnityEdmPackage = "com.unity.external-dependency-manager";
         private const string OpenUpm = "https://package.openupm.com";
 
-        /// <summary>The resolver Prepare Android adds: Google's from OpenUPM, or Unity's from the Unity registry when a disabled stub holds Google's name.</summary>
-        public static string ResolverPackage(IProjectProbe probe) => probe.DisabledEdmStub ? UnityEdmPackage : GoogleEdmPackage;
+        /// <summary>The resolver Prepare Android adds: Unity's, from the Unity registry, the one LevelPlay 9.7 and Google Mobile Ads 11.6+ install themselves (#519).</summary>
+        public static string ResolverPackage(IProjectProbe probe) => UnityEdmPackage;
 
         public static List<SetupStep> Plan(AdsSettings settings, AdsValidator.Tab tab, IProjectProbe probe, PlatformCatalog catalog)
         {
@@ -71,8 +71,7 @@ namespace Nexus.Ads.Editor
             if (sdk.resolver == "external")
                 steps.Add(new SetupStep("resolver", probe.ExternalDependencyManagerInstalled ? SetupStatus.Done : SetupStatus.Pending, "dependency resolver",
                     probe.ExternalDependencyManagerInstalled ? "installed"
-                    : probe.DisabledEdmStub ? "adds " + UnityEdmPackage + " from the Unity registry (this project's " + GoogleEdmPackage + " is a disabled stub, which would shadow the OpenUPM package)"
-                    : "adds " + GoogleEdmPackage + " from OpenUPM"));
+                    : "adds " + UnityEdmPackage + " from the Unity registry" + (probe.DisabledEdmStub ? " (this project's " + GoogleEdmPackage + " is a disabled stub, not a resolver)" : "")));
 
             // A declaration is done only at the version the installed package selects (issues #144, #145): one the package was
             // upgraded past, or one older than what LevelPlay's own installer takes, is replaced, never accepted for being there.
@@ -417,7 +416,7 @@ namespace Nexus.Ads.Editor
             var scopes = new List<string>();
             if (Pending("sdk")) { add.Add(sdk.upm.package); if (IsOpenUpm(sdk.upm.registry)) scopes.AddRange(sdk.upm.scopes ?? new[] { sdk.upm.package }); }
             if (Pending("provider")) add.Add(ProviderPackageUrl(probe.ConsumerManifestJson, sdk.providerPackage));
-            if (Pending("resolver")) { add.Add(ResolverPackage(probe)); if (!probe.DisabledEdmStub) scopes.Add(GoogleEdmPackage); }
+            if (Pending("resolver")) add.Add(ResolverPackage(probe));
             if (add.Count > 0)
             {
                 if (scopes.Count > 0)
